@@ -88,7 +88,9 @@ impl BrushSheet {
         let component = channel.component();
         let mut output = vec![0_u8; self.data.len()];
 
-        for (source, target) in self.data.chunks_exact(4).zip(output.chunks_exact_mut(4)) {
+        let (data_chunks, _) = self.data.as_chunks::<4>();
+        let (output_chunks, _) = output.as_chunks_mut::<4>();
+        for (source, target) in data_chunks.iter().zip(output_chunks.iter_mut()) {
             let value = if matches!(channel, BrushChannel::Color) {
                 source
             } else {

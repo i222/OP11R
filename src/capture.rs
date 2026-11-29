@@ -86,7 +86,7 @@ impl SurfaceCapture {
             let target_start = row * self.unpadded_bytes_per_row as usize;
 
             if is_bgra(format) {
-                for (pixel_index, pixel) in source.chunks_exact(4).enumerate() {
+                for (pixel_index, pixel) in source.as_chunks::<4>().0.iter().enumerate() {
                     let target = target_start + pixel_index * 4;
                     rgba[target] = pixel[2];
                     rgba[target + 1] = pixel[1];

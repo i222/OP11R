@@ -364,7 +364,7 @@ impl State {
         let clips_report = AssetReport::load_clips(asset_probe::cli_clips_asset_override());
         let character = CharacterAdapter::from_asset_reports(&asset_report, &clips_report);
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::METAL,
+            backends: wgpu::Backends::all(),
             ..Default::default()
         });
 
@@ -376,7 +376,7 @@ impl State {
                 force_fallback_adapter: false,
             })
             .await
-            .map_err(|error| format!("no suitable Metal adapter: {error:?}"))?;
+            .map_err(|error| format!("no suitable GPU adapter: {error:?}"))?;
 
         let adapter_info = adapter.get_info();
         let adapter_features = adapter.features();
