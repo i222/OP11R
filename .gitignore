@@ -1,0 +1,11 @@
+# Rust build output
+target/
+target-visible/
+
+# Local runtime output
+tmp/
+*.log
+artifacts/
+.history/
+# macOS/editor noise
+.DS_Store

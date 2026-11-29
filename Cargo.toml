@@ -1,0 +1,19 @@
+[package]
+name = "oil-paint-world-rust"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+arboard = "3"
+bytemuck = { version = "1", features = ["derive"] }
+egui = "0.33"
+egui-wgpu = "0.33"
+egui-winit = "0.33"
+glam = "0.30"
+gltf = "1.4.1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+pollster = "0.4"
+rapier3d = "0.36"
+wgpu = "27"
+winit = "0.30"
