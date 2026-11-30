@@ -13,7 +13,8 @@ technical implementation, not an official port or a finished game.
 
 The visual content remains the Stage 1 Autumn baseline:
 
-- a native `winit` window and `wgpu` renderer using the Metal backend;
+- a native `winit` window and `wgpu` renderer using the best available native
+  GPU backend (Metal on macOS, Vulkan on Linux, and DX12/Vulkan on Windows);
 - procedural terrain, path, trees, undergrowth, and painterly dabs;
 - sky, static shadows, an offscreen scene pass, and a canvas/finish pass;
 - Rapier physics, a controllable character, and a follow camera;
@@ -82,7 +83,9 @@ runtime diagnostics bar.*
 
 ## Quick start
 
-Requirements: current stable Rust and macOS with Metal support.
+Requirements: current stable Rust and a `wgpu`-compatible graphics adapter.
+macOS with Metal remains the primary target; native backend selection also
+supports Vulkan on Linux and DX12/Vulkan on Windows.
 
 ```sh
 git lfs install

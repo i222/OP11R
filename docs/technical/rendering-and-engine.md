@@ -2,7 +2,9 @@
 
 ## GPU backend
 
-The renderer uses `wgpu` and WGSL. macOS uses the Metal backend. The native
+The renderer uses `wgpu` and WGSL. The native application enables all supported
+`wgpu` backends and selects the best adapter for the current platform: Metal
+on macOS, typically Vulkan on Linux, and DX12 or Vulkan on Windows. The
 surface, device, queue, format, and frame pacing are initialized by the app
 state; GPU ownership remains inside engine/render and the paint adapters.
 

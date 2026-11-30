@@ -13,7 +13,8 @@
 
 Визуальное содержимое остаётся Stage 1 Autumn baseline:
 
-- native-окно на `winit` и `wgpu` с Metal backend;
+- native-окно на `winit` и `wgpu` с выбором доступного GPU backend
+  (Metal на macOS, Vulkan на Linux и DX12/Vulkan на Windows);
 - процедурный terrain, path, деревья, undergrowth и painterly dabs;
 - sky, static shadows, offscreen scene pass и canvas/finish pass;
 - Rapier physics, управляемый персонаж и follow-камера;
@@ -83,7 +84,9 @@ runtime diagnostics.*
 
 ## Быстрый запуск
 
-Требуется актуальный stable Rust и macOS с Metal.
+Требуются актуальный stable Rust и совместимый с `wgpu` графический адаптер.
+macOS с Metal остаётся основной целевой платформой; нативный выбор backend
+также поддерживает Vulkan на Linux и DX12/Vulkan на Windows.
 
 ```sh
 git lfs install

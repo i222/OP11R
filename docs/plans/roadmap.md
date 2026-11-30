@@ -5,10 +5,10 @@ created before each substantial stage and describe their own acceptance gates.
 
 ## Stage 1 — native foundation
 
-Completed baseline: native `winit`/`wgpu`/Metal shell, terrain, physics,
-camera, character bridge, painterly dabs, controls, replay, diagnostics, and
-PNG capture. Stage 1 remains a regression reference rather than a visual
-compatibility restriction.
+Completed baseline: native `winit`/`wgpu` shell with platform-selected GPU
+backends, terrain, physics, camera, character bridge, painterly dabs,
+controls, replay, diagnostics, and PNG capture. Stage 1 remains a regression
+reference rather than a visual compatibility restriction.
 
 ## Stage 2 — world framework and Autumn slice
 

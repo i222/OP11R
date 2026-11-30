@@ -2,7 +2,8 @@
 
 ## Requirements
 
-- macOS with Metal support;
+- a `wgpu`-compatible graphics adapter (macOS with Metal is the primary
+  target);
 - stable Rust with edition 2024 support;
 - Git LFS for hydrated character assets;
 - a `wgpu`-compatible graphics adapter.
@@ -24,7 +25,7 @@ git diff --check
 
 `cargo test` covers deterministic seed/surface contracts, packet ownership,
 LOD/ring behavior, dab semantics, physics adapters, and the synthetic world
-source. GPU shader behavior still needs a native Metal run.
+source. GPU shader behavior still needs a native run on the target platform.
 
 ## Native smoke checks
 
@@ -35,7 +36,7 @@ cargo run --release -- --no-setup --quality low --resolution 800x500 --clear war
 cargo run --release -- --no-setup --quality balanced --resolution 960x640 --clear warm
 ```
 
-Check window creation, Metal adapter/backend diagnostics, resize, warm/cool/dark
+Check window creation, GPU adapter/backend diagnostics, resize, warm/cool/dark
 presets, orbit/zoom, movement/sprint, follow camera, replay, camera
 obstruction, finish/depth/shadow/brush controls, screenshot capture, runtime
 reports, and clean shutdown. Compare deterministic runtime fields with the

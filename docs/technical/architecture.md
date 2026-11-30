@@ -30,8 +30,9 @@ worlds::autumn::AutumnWorldBuilder
 1. `app::config` reads the startup options and selects a world adapter.
 2. `AutumnWorldBuilder` rasterizes the CPU surface, creates the generic object
    layout, and assembles render and physics packets while reporting build stages.
-3. `State::new` creates the Metal instance, adapter, device, queue, surface,
-   camera buffer, scene targets, and renderer resources.
+3. `State::new` creates the platform-selected `wgpu` instance and adapter,
+   then the device, queue, surface, camera buffer, scene targets, and renderer
+   resources.
 4. `PhysicsState` consumes the terrain and collider packet; it remains the
    authority for player position, velocity, and grounded state.
 5. The character adapter probes GLB assets and selects a hydrated asset or a

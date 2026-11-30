@@ -70,7 +70,7 @@ impl StartupDialog {
         startup: StartupConfig,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::METAL,
+            backends: wgpu::Backends::all(),
             ..Default::default()
         });
         let surface = instance.create_surface(window.clone())?;
@@ -81,7 +81,7 @@ impl StartupDialog {
                 force_fallback_adapter: false,
             })
             .await
-            .map_err(|error| format!("no suitable Metal adapter for startup dialog: {error:?}"))?;
+            .map_err(|error| format!("no suitable GPU adapter for startup dialog: {error:?}"))?;
         let adapter_limits = adapter.limits();
         let device_descriptor = wgpu::DeviceDescriptor {
             label: Some("startup-dialog-device"),

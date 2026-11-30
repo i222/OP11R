@@ -19,7 +19,8 @@ The broader project map is the [roadmap](../plans/roadmap.md).
 ## Current baseline
 
 - Rust edition 2024 in the root Cargo package;
-- native `winit` window and `wgpu` Metal surface;
+- native `winit` window and platform-selected `wgpu` surface (Metal on macOS,
+  Vulkan on Linux, and DX12/Vulkan on Windows);
 - CPU math through `glam`;
 - Rapier physics and deterministic input replay;
 - GLB probing, CPU character adaptation, and placeholder fallback;
