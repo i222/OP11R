@@ -1,7 +1,11 @@
 use glam::{Vec2, Vec3};
 
 use crate::{
-    dab::Dab, terrain::Terrain, tree, world_config::WORLD_CONFIG, world_slice::path_center_x,
+    dab::{Dab, DabDynamics, DabLodProfile, DabSemantics},
+    surface_field::SurfaceRaster,
+    world_config::scaled_budget,
+    world_layout::WorldLayout,
+    world_seed::legacy_mix,
 };
 
 const LEAF_DAB_TARGET: usize = 1_350;
@@ -29,28 +33,35 @@ const GRASS_PALETTE: [Vec3; 8] = [
     Vec3::new(0.19, 0.25, 0.07),
 ];
 
-pub fn generate(terrain: &Terrain) -> Vec<Dab> {
-    let tree_bases = tree_bases();
-    let mut dabs = Vec::with_capacity(LEAF_DAB_TARGET + GRASS_DAB_TARGET);
-    append_ground_leaves(&mut dabs, terrain, &tree_bases);
-    append_grass(&mut dabs, terrain, &tree_bases);
+pub fn generate(surface: &SurfaceRaster, world_layout: &WorldLayout) -> Vec<Dab> {
+    let tree_bases: Vec<Vec2> = world_layout.tree_bases().collect();
+    let leaf_target = scaled_budget(LEAF_DAB_TARGET, surface.config().floor_density);
+    let grass_target = scaled_budget(GRASS_DAB_TARGET, surface.config().floor_density);
+    let mut dabs = Vec::with_capacity(leaf_target + grass_target);
+    append_ground_leaves(&mut dabs, surface, &tree_bases, leaf_target);
+    append_grass(&mut dabs, surface, &tree_bases, grass_target);
     dabs
 }
 
-fn append_ground_leaves(dabs: &mut Vec<Dab>, terrain: &Terrain, tree_bases: &[Vec2]) {
+fn append_ground_leaves(
+    dabs: &mut Vec<Dab>,
+    surface: &SurfaceRaster,
+    tree_bases: &[Vec2],
+    target: usize,
+) {
     let mut accepted = 0;
-    for index in 0..(LEAF_DAB_TARGET * 8) {
-        if accepted >= LEAF_DAB_TARGET {
+    for index in 0..(target * 8) {
+        if accepted >= target {
             break;
         }
-        let x = hash(index, 0) * terrain.extent * 1.88 - terrain.extent * 0.94;
-        let z = hash(index, 1) * terrain.extent * 1.88 - terrain.extent * 0.94;
-        if excluded(x, z, tree_bases) {
+        let x = hash(index, 0) * surface.content_extent() * 1.88 - surface.content_extent() * 0.94;
+        let z = hash(index, 1) * surface.content_extent() * 1.88 - surface.content_extent() * 0.94;
+        if excluded(surface, x, z, tree_bases) {
             continue;
         }
 
         let xz = Vec2::new(x, z);
-        let normal = terrain.normal_at(xz);
+        let normal = surface.normal_at(xz);
         let angle = hash(index, 2) * std::f32::consts::TAU;
         let radial = Vec3::new(angle.cos(), 0.22, angle.sin()).normalize();
         let direction = (radial - normal * radial.dot(normal)).normalize_or_zero();
@@ -64,7 +75,7 @@ fn append_ground_leaves(dabs: &mut Vec<Dab>, terrain: &Terrain, tree_bases: &[Ve
             % GROUND_LEAF_PALETTE.len()];
 
         dabs.push(Dab {
-            position: Vec3::new(x, terrain.height_at(xz), z),
+            position: Vec3::new(x, surface.height_at(xz), z),
             direction,
             size: Vec2::new(
                 if accepted % 9 == 0 {
@@ -84,28 +95,34 @@ fn append_ground_leaves(dabs: &mut Vec<Dab>, terrain: &Terrain, tree_bases: &[Ve
             brush_cell: hash(index, 9) * 8.0,
             normal,
             height: 0.016,
+            semantics: DabSemantics::surface_laid()
+                .with_lod_profile(DabLodProfile::FloorStatic)
+                .with_screen_bounds(Vec2::new(5.0, 9.0), Vec2::new(4_000.0, 4_000.0)),
+            dynamics: DabDynamics::stationary().with_glaze(1.0),
         });
         accepted += 1;
     }
 }
 
-fn append_grass(dabs: &mut Vec<Dab>, terrain: &Terrain, tree_bases: &[Vec2]) {
+fn append_grass(dabs: &mut Vec<Dab>, surface: &SurfaceRaster, tree_bases: &[Vec2], target: usize) {
     let mut accepted = 0;
-    for index in 0..(GRASS_DAB_TARGET * 8) {
-        if accepted >= GRASS_DAB_TARGET {
+    for index in 0..(target * 8) {
+        if accepted >= target {
             break;
         }
         let cluster = index / 5;
-        let center_x = hash(cluster + 700, 0) * terrain.extent * 1.88 - terrain.extent * 0.94;
-        let center_z = hash(cluster + 700, 1) * terrain.extent * 1.88 - terrain.extent * 0.94;
+        let center_x = hash(cluster + 700, 0) * surface.content_extent() * 1.88
+            - surface.content_extent() * 0.94;
+        let center_z = hash(cluster + 700, 1) * surface.content_extent() * 1.88
+            - surface.content_extent() * 0.94;
         let x = center_x + (hash(index + 700, 2) - 0.5) * 1.65;
         let z = center_z + (hash(index + 700, 3) - 0.5) * 1.45;
-        if excluded(x, z, tree_bases) {
+        if excluded(surface, x, z, tree_bases) {
             continue;
         }
 
         let xz = Vec2::new(x, z);
-        let normal = terrain.normal_at(xz);
+        let normal = surface.normal_at(xz);
         let angle = hash(index + 700, 4) * std::f32::consts::TAU;
         let planar = Vec3::new(angle.cos(), 0.0, angle.sin());
         let level = index % 12;
@@ -132,7 +149,7 @@ fn append_grass(dabs: &mut Vec<Dab>, terrain: &Terrain, tree_bases: &[Vec2]) {
         let color = GRASS_PALETTE
             [(hash(index + 700, 8) * GRASS_PALETTE.len() as f32) as usize % GRASS_PALETTE.len()];
         dabs.push(Dab {
-            position: Vec3::new(x, terrain.height_at(xz), z),
+            position: Vec3::new(x, surface.height_at(xz), z),
             direction,
             size: Vec2::new(width, height),
             color,
@@ -141,17 +158,17 @@ fn append_grass(dabs: &mut Vec<Dab>, terrain: &Terrain, tree_bases: &[Vec2]) {
             brush_cell: hash(index + 700, 9) * 8.0,
             normal,
             height: 0.014,
+            semantics: DabSemantics::surface_laid()
+                .with_lod_profile(DabLodProfile::FloorStatic)
+                .with_screen_bounds(Vec2::new(2.5, 12.0), Vec2::new(60.0, 420.0)),
+            dynamics: DabDynamics::wind(0.68, hash(index + 700, 12), 0.9).with_glaze(1.0),
         });
         accepted += 1;
     }
 }
 
-fn tree_bases() -> Vec<Vec2> {
-    tree::base_positions().collect()
-}
-
-fn excluded(x: f32, z: f32, tree_bases: &[Vec2]) -> bool {
-    if (x - path_center_x(z)).abs() < WORLD_CONFIG.path_width + PATH_GAP {
+fn excluded(surface: &SurfaceRaster, x: f32, z: f32, tree_bases: &[Vec2]) -> bool {
+    if surface.way_distance(x, z) < surface.config().path_width + PATH_GAP {
         return true;
     }
     let position = Vec2::new(x, z);
@@ -161,13 +178,8 @@ fn excluded(x: f32, z: f32, tree_bases: &[Vec2]) -> bool {
 }
 
 fn hash(index: usize, channel: u32) -> f32 {
-    let mut state = (index as u32)
+    let state = (index as u32)
         .wrapping_mul(0x9E37_79B9)
         .wrapping_add(channel.wrapping_mul(0x68BC_21EB));
-    state ^= state >> 16;
-    state = state.wrapping_mul(0x7FEB_352D);
-    state ^= state >> 15;
-    state = state.wrapping_mul(0x846C_A68B);
-    state ^= state >> 16;
-    state as f32 / u32::MAX as f32
+    legacy_mix(state)
 }

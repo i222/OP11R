@@ -1,7 +1,256 @@
 use std::env;
 
+use crate::quality::{QualityPreset, QualitySettings};
+
 pub const INITIAL_WIDTH: u32 = 960;
 pub const INITIAL_HEIGHT: u32 = 640;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WorldChoice {
+    AutumnTest,
+}
+
+impl WorldChoice {
+    pub const ALL: [Self; 1] = [Self::AutumnTest];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::AutumnTest => "autumn-test",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ResolutionPreset {
+    Compact,
+    Standard,
+    Large,
+}
+
+impl ResolutionPreset {
+    pub const ALL: [Self; 3] = [Self::Compact, Self::Standard, Self::Large];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Compact => "800x500",
+            Self::Standard => "960x640",
+            Self::Large => "1280x800",
+        }
+    }
+
+    pub const fn size(self) -> (u32, u32) {
+        match self {
+            Self::Compact => (800, 500),
+            Self::Standard => (INITIAL_WIDTH, INITIAL_HEIGHT),
+            Self::Large => (1280, 800),
+        }
+    }
+
+    fn from_value(value: &str) -> Option<Self> {
+        match value {
+            "compact" | "small" | "800x500" => Some(Self::Compact),
+            "standard" | "960x640" => Some(Self::Standard),
+            "large" | "1280x800" => Some(Self::Large),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct StartupConfig {
+    pub clear: ClearPreset,
+    pub world: WorldChoice,
+    pub resolution: ResolutionPreset,
+    pub quality: QualityPreset,
+    pub quality_settings: QualitySettings,
+    pub show_dialog: bool,
+}
+
+impl StartupConfig {
+    pub fn from_args() -> Self {
+        let arguments: Vec<String> = env::args().skip(1).collect();
+        let mut clear = ClearPreset::WARM;
+        let mut world = WorldChoice::AutumnTest;
+        let mut resolution = ResolutionPreset::Compact;
+        let mut quality = QualityPreset::Low;
+        let mut quality_settings = quality.settings();
+        let mut setup = false;
+        let mut no_setup = false;
+        let mut explicit_selection = false;
+
+        let mut index = 0;
+        while index < arguments.len() {
+            match arguments[index].as_str() {
+                "--clear" => {
+                    if let Some(value) = arguments.get(index + 1) {
+                        clear = ClearPreset::from_value(value);
+                        index += 1;
+                    }
+                }
+                "--world" => {
+                    if let Some(value) = arguments.get(index + 1) {
+                        if matches!(value.as_str(), "autumn" | "autumn-test" | "test") {
+                            world = WorldChoice::AutumnTest;
+                            explicit_selection = true;
+                        }
+                        index += 1;
+                    }
+                }
+                "--resolution" => {
+                    if let Some(value) = arguments.get(index + 1) {
+                        if let Some(parsed) = ResolutionPreset::from_value(value) {
+                            resolution = parsed;
+                            explicit_selection = true;
+                        }
+                        index += 1;
+                    }
+                }
+                "--quality" | "--preset" => {
+                    if let Some(value) = arguments.get(index + 1) {
+                        quality = match value.as_str() {
+                            "balanced" | "medium" => QualityPreset::Balanced,
+                            "high" => QualityPreset::High,
+                            _ => QualityPreset::Low,
+                        };
+                        quality_settings = quality.settings();
+                        explicit_selection = true;
+                        index += 1;
+                    }
+                }
+                "--setup" => setup = true,
+                "--no-setup" => no_setup = true,
+                "--terrain-cells" => {
+                    if let Some(value) = arguments.get(index + 1) {
+                        if let Ok(value) = value.parse() {
+                            quality_settings.terrain_cells = value;
+                            explicit_selection = true;
+                        }
+                        index += 1;
+                    }
+                }
+                "--content-extent" => {
+                    if let Some(value) = arguments.get(index + 1) {
+                        if let Ok(value) = value.parse() {
+                            quality_settings.content_extent = value;
+                            explicit_selection = true;
+                        }
+                        index += 1;
+                    }
+                }
+                "--dab-density" => {
+                    if let Some(value) = arguments.get(index + 1) {
+                        if let Ok(value) = value.parse() {
+                            quality_settings.dab_density = value;
+                            explicit_selection = true;
+                        }
+                        index += 1;
+                    }
+                }
+                "--floor-density" => {
+                    if let Some(value) = arguments.get(index + 1) {
+                        if let Ok(value) = value.parse() {
+                            quality_settings.floor_density = value;
+                            explicit_selection = true;
+                        }
+                        index += 1;
+                    }
+                }
+                "--forest-density" => {
+                    if let Some(value) = arguments.get(index + 1) {
+                        if let Ok(value) = value.parse() {
+                            quality_settings.forest_density = value;
+                            explicit_selection = true;
+                        }
+                        index += 1;
+                    }
+                }
+                "--leaves" => {
+                    if let Some(value) = arguments.get(index + 1) {
+                        if let Ok(value) = value.parse() {
+                            quality_settings.dynamic_leaf_count = value;
+                            explicit_selection = true;
+                        }
+                        index += 1;
+                    }
+                }
+                "--particles" => {
+                    if let Some(value) = arguments.get(index + 1) {
+                        if let Ok(value) = value.parse() {
+                            quality_settings.kick_particle_count = value;
+                            explicit_selection = true;
+                        }
+                        index += 1;
+                    }
+                }
+                "--max-fps" => {
+                    if let Some(value) = arguments.get(index + 1) {
+                        if let Ok(value) = value.parse() {
+                            quality_settings.max_fps = value;
+                            explicit_selection = true;
+                        }
+                        index += 1;
+                    }
+                }
+                "--frame-latency" => {
+                    if let Some(value) = arguments.get(index + 1) {
+                        if let Ok(value) = value.parse() {
+                            quality_settings.max_frame_latency = value;
+                            explicit_selection = true;
+                        }
+                        index += 1;
+                    }
+                }
+                "--shadows" => {
+                    if let Some(value) = arguments.get(index + 1) {
+                        quality_settings.shadows = matches!(value.as_str(), "on" | "true" | "1");
+                        explicit_selection = true;
+                        index += 1;
+                    }
+                }
+                _ => {}
+            }
+            index += 1;
+        }
+
+        Self {
+            clear,
+            world,
+            resolution,
+            quality,
+            quality_settings: quality_settings.normalized(),
+            show_dialog: setup || (!no_setup && !explicit_selection),
+        }
+    }
+
+    pub fn with_quality_settings(mut self, settings: QualitySettings) -> Self {
+        self.quality_settings = settings.normalized();
+        self
+    }
+
+    pub fn quality_label(self) -> &'static str {
+        if self.quality_settings == self.quality.settings() {
+            self.quality.label()
+        } else {
+            "custom"
+        }
+    }
+
+    pub fn summary(self) -> String {
+        format!(
+            "world={} resolution={} quality={} ({}) dab_density={:.2} floor_density={:.2} forest_density={:.2} max_fps={} shadows={} clear={}",
+            self.world.label(),
+            self.resolution.label(),
+            self.quality_label(),
+            self.quality.description(),
+            self.quality_settings.dab_density,
+            self.quality_settings.floor_density,
+            self.quality_settings.forest_density,
+            self.quality_settings.max_fps,
+            self.quality_settings.shadows,
+            self.clear.name
+        )
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct ClearPreset {
@@ -40,19 +289,11 @@ impl ClearPreset {
         },
     };
 
-    pub fn from_args() -> Self {
-        let mut args = env::args().skip(1);
-
-        while let Some(argument) = args.next() {
-            if argument == "--clear" {
-                return match args.next().as_deref() {
-                    Some("cool") => Self::COOL,
-                    Some("dark") => Self::DARK,
-                    _ => Self::WARM,
-                };
-            }
+    fn from_value(value: &str) -> Self {
+        match value {
+            "cool" => Self::COOL,
+            "dark" => Self::DARK,
+            _ => Self::WARM,
         }
-
-        Self::WARM
     }
 }

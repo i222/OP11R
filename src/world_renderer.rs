@@ -1,8 +1,12 @@
 use glam::Vec3;
 
 use crate::{
-    character::CharacterAdapter, dab::Dab, grid::GridVertex, physics::PlayerSnapshot,
-    world_slice::WorldSlice,
+    character::CharacterAdapter,
+    dab::Dab,
+    grid::GridVertex,
+    physics::PlayerSnapshot,
+    tree::TreeGeometryRange,
+    world_packets::{RepresentationRenderPacket, WorldRenderPacket},
 };
 use wgpu::util::DeviceExt;
 
@@ -11,6 +15,8 @@ pub struct WorldRenderer {
     shadow_pipeline: wgpu::RenderPipeline,
     vertex_buffer: wgpu::Buffer,
     vertex_count: u32,
+    tree_vertices: Vec<GridVertex>,
+    representation_revision: u64,
     debug_vertex_buffer: wgpu::Buffer,
     debug_vertex_count: u32,
     character: CharacterAdapter,
@@ -24,15 +30,15 @@ impl WorldRenderer {
         format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
         camera_bind_group_layout: &wgpu::BindGroupLayout,
-        slice: &WorldSlice,
+        render_packet: &WorldRenderPacket,
         character: CharacterAdapter,
         player: PlayerSnapshot,
     ) -> Self {
-        let vertices = slice.vertices();
+        let vertices = render_packet.tree_vertices();
         let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("stage-10-world-slice-vertices"),
             contents: bytemuck::cast_slice(vertices),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
         let debug_vertices = character.debug_vertices(player, 0.0);
         let debug_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -67,6 +73,8 @@ impl WorldRenderer {
             shadow_pipeline,
             vertex_buffer,
             vertex_count: vertices.len() as u32,
+            tree_vertices: vertices.to_vec(),
+            representation_revision: 0,
             debug_vertex_buffer,
             debug_vertex_count: debug_vertices.len() as u32,
             character,
@@ -89,6 +97,53 @@ impl WorldRenderer {
 
     pub fn pinned_dab(&self, player: PlayerSnapshot) -> Option<Dab> {
         self.character.pinned_dab(player, self.animation_distance)
+    }
+
+    /// Applies the shared representation fade to the tree geometry buffer.
+    ///
+    /// Geometry currently has one authored mesh per registry object, so the
+    /// continuous packet value is used as its alpha/visibility weight. The
+    /// draw remains one batched call; it does not introduce one draw call per
+    /// tree on the older-GPU path.
+    pub fn update_representation_lod(
+        &mut self,
+        queue: &wgpu::Queue,
+        ranges: &[TreeGeometryRange],
+        packets: &[RepresentationRenderPacket],
+        revision: u64,
+    ) {
+        if self.representation_revision == revision {
+            return;
+        }
+        debug_assert_eq!(ranges.len(), packets.len());
+        let mut changed = false;
+        for (range, packet) in ranges.iter().zip(packets) {
+            let alpha = packet.geometry_weights.visibility.clamp(0.0, 1.0);
+            let start = range.start.min(self.tree_vertices.len());
+            let end = range
+                .start
+                .saturating_add(range.count)
+                .min(self.tree_vertices.len());
+            debug_assert_eq!(
+                start, range.start,
+                "tree geometry range starts out of bounds"
+            );
+            debug_assert!(end >= start, "tree geometry range ends before its start");
+            for vertex in &mut self.tree_vertices[start..end] {
+                if (vertex.alpha - alpha).abs() > f32::EPSILON {
+                    vertex.alpha = alpha;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            queue.write_buffer(
+                &self.vertex_buffer,
+                0,
+                bytemuck::cast_slice(&self.tree_vertices),
+            );
+        }
+        self.representation_revision = revision;
     }
 
     fn advance_animation_distance(&mut self, player: PlayerSnapshot) {
@@ -125,6 +180,17 @@ impl WorldRenderer {
         render_pass.set_bind_group(0, shadow_camera_bind_group, &[]);
         render_pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
         render_pass.draw(0..self.vertex_count, 0..1);
+    }
+
+    pub fn render_character_shadow<'a>(
+        &'a self,
+        render_pass: &mut wgpu::RenderPass<'a>,
+        shadow_camera_bind_group: &'a wgpu::BindGroup,
+    ) {
+        render_pass.set_pipeline(&self.shadow_pipeline);
+        render_pass.set_bind_group(0, shadow_camera_bind_group, &[]);
+        render_pass.set_vertex_buffer(0, self.debug_vertex_buffer.slice(..));
+        render_pass.draw(0..self.debug_vertex_count, 0..1);
     }
 }
 
@@ -166,7 +232,7 @@ fn create_color_pipeline(
             entry_point: Some("fs_main"),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: Some(wgpu::BlendState::REPLACE),
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
             compilation_options: Default::default(),
@@ -212,7 +278,12 @@ fn create_shadow_pipeline(
             },
         }),
         multisample: wgpu::MultisampleState::default(),
-        fragment: None,
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_main"),
+            targets: &[],
+            compilation_options: Default::default(),
+        }),
         multiview: None,
         cache: None,
     })

@@ -10,6 +10,7 @@ struct CameraPose {
     yaw: f32,
     pitch: f32,
     distance: f32,
+    desired_distance: f32,
 }
 
 impl CameraPose {
@@ -19,6 +20,7 @@ impl CameraPose {
             yaw: camera.yaw,
             pitch: camera.pitch,
             distance: camera.distance,
+            desired_distance: camera.desired_distance(),
         }
     }
 
@@ -26,6 +28,8 @@ impl CameraPose {
         camera.target = self.target;
         camera.yaw = self.yaw;
         camera.pitch = self.pitch;
+        camera.distance = self.distance;
+        camera.set_distance(self.desired_distance);
         camera.distance = self.distance;
     }
 }
@@ -59,7 +63,7 @@ impl CameraFollow {
             camera.target = self.follow_target(player_ground_point);
             camera.yaw = heading_yaw + PI;
             camera.pitch = self.follow_pitch;
-            camera.distance = self.follow_distance;
+            camera.set_distance(self.follow_distance);
         } else if let Some(free_pose) = self.free_pose.take() {
             free_pose.restore(camera);
         }

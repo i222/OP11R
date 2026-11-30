@@ -1,7 +1,12 @@
 use glam::{Vec2, Vec3};
 
 use crate::{
-    dab::Dab, terrain::Terrain, tree, world_config::WORLD_CONFIG, world_slice::path_center_x,
+    dab::{Dab, DabDynamics, DabLodProfile, DabSemantics},
+    surface_field::SurfaceRaster,
+    tree::TreeSource,
+    world_config::scaled_budget,
+    world_layout::{WorldLayout, WorldTier},
+    world_seed::legacy_mix,
 };
 
 const PER_TREE_DAB_TARGET: usize = 1_500;
@@ -20,13 +25,21 @@ const TREE_FLOOR_PALETTE: [Vec3; 8] = [
     Vec3::new(0.25, 0.38, 0.095),
 ];
 
-pub fn generate(terrain: &Terrain) -> Vec<Dab> {
-    let mut dabs = Vec::with_capacity(PER_TREE_DAB_TARGET * 3);
+pub fn generate(surface: &SurfaceRaster, world_layout: &WorldLayout) -> Vec<Dab> {
+    let mut dabs = Vec::with_capacity(scaled_budget(
+        PER_TREE_DAB_TARGET * 3,
+        surface.config().dab_density,
+    ));
 
-    for (tree_index, base) in tree::base_positions().enumerate() {
+    for (object, base) in world_layout.objects().iter().zip(world_layout.tree_bases()) {
+        let tree_index = object.id.0 as usize;
+        let target = scaled_budget(
+            per_tree_target(object.source, object.tier),
+            surface.config().floor_density,
+        );
         let mut accepted = 0;
-        for index in 0..(PER_TREE_DAB_TARGET * 3) {
-            if accepted >= PER_TREE_DAB_TARGET {
+        for index in 0..(target * 3) {
+            if accepted >= target {
                 break;
             }
 
@@ -34,11 +47,11 @@ pub fn generate(terrain: &Terrain) -> Vec<Dab> {
             let radius = TREE_RING_MIN
                 + sample(tree_index, index, 1).powf(1.2) * (TREE_RING_MAX - TREE_RING_MIN);
             let position = base + Vec2::new(angle.cos(), angle.sin()) * radius;
-            if excluded(position.x, position.y) {
+            if excluded(surface, position.x, position.y) {
                 continue;
             }
 
-            let normal = terrain.normal_at(position);
+            let normal = surface.normal_at(position);
             let stroke_angle = sample(tree_index, index, 8) * std::f32::consts::TAU;
             let planar = Vec3::new(stroke_angle.cos(), 0.0, stroke_angle.sin());
             let tangent = planar - normal * planar.dot(normal);
@@ -70,7 +83,7 @@ pub fn generate(terrain: &Terrain) -> Vec<Dab> {
                 % TREE_FLOOR_PALETTE.len()];
 
             dabs.push(Dab {
-                position: Vec3::new(position.x, terrain.height_at(position), position.y),
+                position: Vec3::new(position.x, surface.height_at(position), position.y),
                 direction,
                 size: Vec2::new(width, length),
                 color,
@@ -80,6 +93,10 @@ pub fn generate(terrain: &Terrain) -> Vec<Dab> {
                 brush_cell: sample(tree_index, index, 9) * 8.0,
                 normal,
                 height: 0.020,
+                semantics: DabSemantics::surface_laid()
+                    .with_lod_profile(DabLodProfile::FloorStatic)
+                    .with_screen_bounds(Vec2::new(5.0, 9.0), Vec2::new(4_000.0, 4_000.0)),
+                dynamics: DabDynamics::stationary().with_glaze(1.0),
             });
             accepted += 1;
         }
@@ -88,19 +105,26 @@ pub fn generate(terrain: &Terrain) -> Vec<Dab> {
     dabs
 }
 
-fn excluded(x: f32, z: f32) -> bool {
-    (x - path_center_x(z)).abs() < WORLD_CONFIG.path_width + PATH_GAP
+fn per_tree_target(source: TreeSource, tier: WorldTier) -> usize {
+    match source {
+        TreeSource::Stage1Authored => PER_TREE_DAB_TARGET,
+        TreeSource::Landmark => 450,
+        TreeSource::ForestPopulation => match tier {
+            WorldTier::Near => 260,
+            WorldTier::Middle => 80,
+            WorldTier::Far => 24,
+        },
+    }
+}
+
+fn excluded(surface: &SurfaceRaster, x: f32, z: f32) -> bool {
+    surface.way_distance(x, z) < surface.config().path_width + PATH_GAP
 }
 
 fn sample(tree_index: usize, index: usize, channel: u32) -> f32 {
-    let mut state = (tree_index as u32)
+    let state = (tree_index as u32)
         .wrapping_mul(0xA511_E9B3)
         .wrapping_add((index as u32).wrapping_mul(0x9E37_79B9))
         .wrapping_add(channel.wrapping_mul(0x68BC_21EB));
-    state ^= state >> 16;
-    state = state.wrapping_mul(0x7FEB_352D);
-    state ^= state >> 15;
-    state = state.wrapping_mul(0x846C_A68B);
-    state ^= state >> 16;
-    state as f32 / u32::MAX as f32
+    legacy_mix(state)
 }

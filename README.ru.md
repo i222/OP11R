@@ -9,10 +9,9 @@
 
 ## Этапы
 
-### Stage 1 — native foundation
+### Stage 1 — native foundation и визуальный baseline
 
-Текущая реализация — Stage 1. Она проверяет базовую native-архитектуру и
-содержит один рабочий Autumn world slice:
+Визуальное содержимое остаётся Stage 1 Autumn baseline:
 
 - native-окно на `winit` и `wgpu` с Metal backend;
 - процедурный terrain, path, деревья, undergrowth и painterly dabs;
@@ -21,12 +20,24 @@
 - GLB asset probe и character adapter с placeholder fallback;
 - deterministic input replay, runtime diagnostics и PNG capture.
 
-### Stage 2 — visual recreation
+### Stage 2 — текущий world framework slice
 
-Stage 2 будет попыткой воспроизвести всю визуальную выразительность оригинального
-Oil Paint: композицию мира, плотность и поведение мазков, свет, атмосферу,
-материальность краски, персонажа и более полный набор сцен. Это направление
-развития, а не обещание точной pixel parity.
+Активный Autumn runtime уже использует terrain field reference-размера
+(`256/1025`) с раздельными render и playable bounds. Деревья теперь
+генерируются детерминированной reference-sized population по лесному
+corridor с near/middle/far детализацией, hero oak и entrance gate. Остальные
+floor/understorey слои используют camera-driven carpet/undergrowth rings,
+а haze, painted horizon underpainting и normal-aware bark shading сохраняют
+дистанцию и глубину. Stage 1 authored population остаётся доступным как
+compatibility baseline.
+
+Этот срез Stage 2 — шаг к воспроизведению всей визуальной выразительности
+оригинального Oil Paint: композиции мира, плотности и поведения мазков, света,
+атмосферы, материальности краски, персонажа и более полного набора сцен. Это
+не обещание точной pixel parity.
+
+Подробный план реализации: [план Stage 2](docs/plans/stage-2-world-framework-plan.md).
+Roadmap проекта: [roadmap](docs/plans/roadmap.md).
 
 ## Предпросмотр
 
@@ -40,6 +51,17 @@ Oil Paint: композицию мира, плотность и поведени
 *Крупный план Stage 1: character bridge, painterly path, foliage и управление
 интерактивной сценой.*
 
+![Настройка запуска Stage 2](docs/media/Screenshot%202026-11-30%20at%2019.01.17.png)
+
+*Настройка Stage 2: мир, разрешение, quality preset и performance budgets
+выбираются до построения мира.*
+
+![Autumn forest runtime на Stage 2](docs/media/screenshot-1796061957549.png)
+
+*Runtime checkpoint Stage 2: reference-scale Autumn forest с near/middle/far
+детализацией деревьев, painterly ground coverage, дальней дымкой и панелью
+runtime diagnostics.*
+
 ## Быстрый запуск
 
 Требуется актуальный stable Rust и macOS с Metal.
@@ -52,6 +74,32 @@ cargo run --release -- --clear warm
 
 `--clear` поддерживает пресеты `warm`, `cool` и `dark`. Команду нужно запускать
 из корня репозитория.
+
+Если performance-параметры не указаны, приложение открывает графический
+диалог выбора до построения мира. В нём можно выбрать мир, разрешение, готовый
+quality preset или раскрыть индивидуальные параметры: плотность мазков и
+леса, terrain cells, content extent, leaves, particles, shadows, FPS и frame
+latency. `--setup` принудительно открывает диалог, а `--no-setup` принимает
+безопасные значения по умолчанию.
+
+Для старой видеокарты используйте ограниченный performance preset:
+
+```sh
+cargo run --release -- --quality low --resolution 800x500
+```
+
+Можно выбрать параметры перед построением мира:
+
+```sh
+cargo run --release -- --setup
+```
+
+Сейчас доступен один мир `autumn`; разрешения — `800x500`, `960x640`,
+`1280x800`; quality — `low`, `balanced`, `high`. Диалог предварительно
+выбирает безопасную комбинацию `Autumn test`, `800x500`, `Low`. Quality уменьшает
+количество генерируемых и загружаемых мазков/деревьев/эффектов, отключает
+тени в `Low` и ограничивает частоту кадров; это снижает GPU queue pressure,
+а не только размер окна.
 
 Если Git LFS недоступен, приложение всё равно может запуститься с
 placeholder-персонажем. Для полноценной проверки character bridge нужны:
@@ -93,6 +141,10 @@ cargo run --release -- \
 - `R` / `H` / `G` / `S` — переключить debug channel;
 - `C` — скопировать runtime diagnostics;
 - camera button — сохранить PNG с timestamp и runtime report в `artifacts/`.
+
+Выбранные world/resolution/quality и фактические density/FPS/shadow budgets
+видны в runtime diagnostics. Подробный performance plan находится в
+[docs/plans/stage-2-performance-plan.md](docs/plans/stage-2-performance-plan.md).
 
 ## Архитектура
 

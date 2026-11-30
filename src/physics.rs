@@ -4,10 +4,10 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 
 use crate::{
     movement,
-    terrain::Terrain,
-    tree,
-    world_config::WORLD_CONFIG,
-    world_slice::{PLAYER_START_Z, path_center_x},
+    surface_field::SurfaceRaster,
+    world::{WorldBounds, WorldDefinition},
+    world_config::WorldConfig,
+    world_packets::{ColliderPacket, PhysicsPacket},
 };
 
 pub const PLAYER_HEIGHT: f32 = 1.8;
@@ -50,15 +50,9 @@ impl PlayerSnapshot {
     }
 }
 
-#[derive(Clone, Copy)]
-struct TreeCollision {
-    center: Vec3,
-    half_height: f32,
-    radius: f32,
-}
-
 pub struct PhysicsState {
     world: PhysicsWorld,
+    config: WorldConfig,
     player_body: RigidBodyHandle,
     player_collider: ColliderHandle,
     move_input: Vec2,
@@ -71,30 +65,29 @@ pub struct PhysicsState {
     heading_yaw: f32,
     accumulator: f32,
     snapshot: PlayerSnapshot,
-    tree_collisions: Vec<TreeCollision>,
+    tree_collisions: Vec<ColliderPacket>,
 }
 
 impl PhysicsState {
-    pub fn new(terrain: &Terrain) -> Self {
+    pub fn new(definition: WorldDefinition, physics_packet: &PhysicsPacket) -> Self {
+        let surface = physics_packet.terrain().surface();
+        let config = definition.config;
         let mut world = PhysicsWorld::new();
         world.integration_parameters.dt = FIXED_DT;
         world.integration_parameters.max_ccd_substeps = 2;
 
         let terrain_body = world.bodies.insert(RigidBodyBuilder::fixed().build());
         let terrain_collider =
-            ColliderBuilder::trimesh(terrain_vertices(terrain), terrain_indices())
+            ColliderBuilder::trimesh(terrain_vertices(surface, config), terrain_indices(config))
                 .expect("terrain collider mesh must be valid")
                 .friction(0.9)
                 .build();
         world
             .colliders
             .insert_with_parent(terrain_collider, terrain_body, &mut world.bodies);
-        add_boundary_colliders(&mut world);
+        add_boundary_colliders(&mut world, config);
 
-        let tree_collisions = tree::layouts(terrain)
-            .iter()
-            .map(tree_collision)
-            .collect::<Vec<_>>();
+        let tree_collisions = physics_packet.tree_colliders().to_vec();
         let tree_body = world.bodies.insert(RigidBodyBuilder::fixed().build());
         for collision in &tree_collisions {
             let tree_collider = ColliderBuilder::capsule_y(collision.half_height, collision.radius)
@@ -111,11 +104,12 @@ impl PhysicsState {
                 .insert_with_parent(tree_collider, tree_body, &mut world.bodies);
         }
 
-        let start_x = path_center_x(PLAYER_START_Z);
-        let start_y = terrain.height_at(Vec2::new(start_x, PLAYER_START_Z)) + PLAYER_HALF_HEIGHT;
+        let spawn = definition.spawn();
+        let start_x = spawn.x;
+        let start_y = surface.height_at(Vec2::new(start_x, spawn.z)) + PLAYER_HALF_HEIGHT;
         let player_body = world.bodies.insert(
             RigidBodyBuilder::dynamic()
-                .translation(Vector::new(start_x, start_y, PLAYER_START_Z))
+                .translation(Vector::new(start_x, start_y, spawn.z))
                 .lock_rotations()
                 .ccd_enabled(true)
                 .linear_damping(6.0)
@@ -130,9 +124,10 @@ impl PhysicsState {
             &mut world.bodies,
         );
 
-        let position = Vec3::new(start_x, start_y, PLAYER_START_Z);
+        let position = Vec3::new(start_x, start_y, spawn.z);
         let mut state = Self {
             world,
+            config,
             player_body,
             player_collider,
             move_input: Vec2::ZERO,
@@ -209,6 +204,10 @@ impl PhysicsState {
 
     pub fn collider_count(&self) -> usize {
         self.world.colliders.len()
+    }
+
+    pub fn camera_colliders(&self) -> &[ColliderPacket] {
+        &self.tree_collisions
     }
 
     fn step_fixed(&mut self) {
@@ -318,9 +317,9 @@ impl PhysicsState {
     }
 
     fn bypass_point_is_clear(&self, point: Vec2) -> bool {
-        let edge =
-            WORLD_CONFIG.terrain_extent - WORLD_CONFIG.boundary_margin - PLAYER_RADIUS - 0.10;
-        if point.x.abs() > edge || point.y.abs() > edge {
+        let bounds = WorldBounds::from_config(self.config);
+        let edge = bounds.playable_extent() - PLAYER_RADIUS - 0.10;
+        if !bounds.contains(point) || point.x.abs() > edge || point.y.abs() > edge {
             return false;
         }
 
@@ -337,7 +336,7 @@ impl PhysicsState {
         }
     }
 
-    fn resolve_tree_collision(&mut self, collision: TreeCollision) {
+    fn resolve_tree_collision(&mut self, collision: ColliderPacket) {
         let Some(body) = self.world.bodies.get_mut(self.player_body) else {
             return;
         };
@@ -429,36 +428,27 @@ impl PhysicsState {
     }
 }
 
-fn tree_collision(layout: &tree::TreeLayout) -> TreeCollision {
-    let trunk = &layout.branches[0];
-    let trunk_start = trunk.points[0];
-    let trunk_end = *trunk.points.last().expect("tree trunk has a top point");
-    TreeCollision {
-        center: trunk_start.lerp(trunk_end, 0.5),
-        half_height: (trunk_end.y - trunk_start.y).abs() * 0.5,
-        radius: trunk.radii[0] * 1.2,
-    }
-}
-
-fn terrain_vertices(terrain: &Terrain) -> Vec<Vector> {
-    let cells = WORLD_CONFIG.terrain_cells;
+fn terrain_vertices(surface: &SurfaceRaster, config: WorldConfig) -> Vec<Vector> {
+    let cells = config.terrain_cells;
     let side = cells + 1;
-    let step = terrain.extent * 2.0 / cells as f32;
+    let step = surface.extent() * 2.0 / cells as f32;
     let mut vertices = Vec::with_capacity(side * side);
 
     for z_index in 0..=cells {
-        let z = -terrain.extent + z_index as f32 * step;
+        let z = -surface.extent() + z_index as f32 * step;
         for x_index in 0..=cells {
-            let x = -terrain.extent + x_index as f32 * step;
-            vertices.push(Vector::new(x, terrain.height_at(Vec2::new(x, z)), z));
+            let x = -surface.extent() + x_index as f32 * step;
+            vertices.push(Vector::new(x, surface.height_at(Vec2::new(x, z)), z));
         }
     }
 
     vertices
 }
 
-fn add_boundary_colliders(world: &mut PhysicsWorld) {
-    let edge = WORLD_CONFIG.terrain_extent - WORLD_CONFIG.boundary_margin;
+fn add_boundary_colliders(world: &mut PhysicsWorld, config: WorldConfig) {
+    // Keep the player inside the authored/playable area while the terrain
+    // render field continues farther out for camera coverage.
+    let edge = config.physics_extent;
     let thickness = 0.35;
     let half_height = 8.0;
     let boundary_body = world.bodies.insert(RigidBodyBuilder::fixed().build());
@@ -494,8 +484,8 @@ fn add_boundary_colliders(world: &mut PhysicsWorld) {
     }
 }
 
-fn terrain_indices() -> Vec<[u32; 3]> {
-    let cells = WORLD_CONFIG.terrain_cells;
+fn terrain_indices(config: WorldConfig) -> Vec<[u32; 3]> {
+    let cells = config.terrain_cells;
     let side = cells + 1;
     let mut indices = Vec::with_capacity(cells * cells * 2);
 

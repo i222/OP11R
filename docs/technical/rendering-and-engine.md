@@ -21,7 +21,7 @@
 Текущий кадр проходит через следующие этапы:
 
 1. static shadow pass для world geometry;
-2. sky и terrain underpainting;
+2. sky/horizon и terrain underpainting;
 3. ground, tree, foliage, path и character geometry;
 4. instanced painterly dab batches;
 5. raw scene target или fullscreen finish pass;
@@ -42,6 +42,20 @@ instance buffer и использует generated brush sheet из нескол�
 - coverage — видимость мазка;
 - streak — вторичный цветовой канал.
 
+`dab.wgsl` квантизирует atlas cell перед выборкой, использует coverage для
+мягкого alpha edge, streak для смешивания secondary color и height для
+направленного raking/impasto highlight. Это остаётся instanced quad pipeline:
+новые dabs не создаются при zoom, меняются только shader-owned size/alive
+значения. Тот же shader применяет world-space aerial perspective: цвет мазка
+плавно смешивается с autumn air colour по расстоянию, а core dabs остаются
+живыми до этого смешивания.
+
+Finite floor layers используют отдельный `FloorStatic` LOD profile: на
+`4–14 м` они плавно уступают near coverage camera-driven carpet/undergrowth
+ring, а за пределами перехода остаются world-pinned compatibility
+underpainting. Ring pipeline получает compact cell inputs и вычисляет brush
+direction/size/palette в WGSL.
+
 Surface-laid dabs используют terrain normal и остаются закреплены в world
 coordinates. Tree, foliage и character dabs могут использовать другие
 ориентации, но не должны менять world anchor только из-за orbit камеры.
@@ -60,6 +74,25 @@ Autumn world состоит из path, trees, tree floor, foliage, flowers и
 undergrowth. Layout зависит от детерминированных параметров
 `world_config`; renderer не должен создавать независимую геометрию, которая
 расходится с physics representation.
+
+Forest tree detail выбирается при deterministic population, а не при каждом
+кадре: Near сохраняет limbs, Middle использует уменьшенный trunk, Far —
+3-ring/5-side trunk. Stage 2 foliage не рисуется polygonal crown mesh:
+несколько крупных lobes и dark-core dabs принадлежат tree dab layer и остаются
+anchored; обычные leaf dabs имеют camera-distance keep/size fade. Это
+отличается от camera-following ground ring, который выбирает representatives
+по `CellId`. Stage 2 camera projection использует far plane `1200 м`, а
+terrain, tree geometry и dab layers читают общий `haze/haze_sun/focus` contract
+из camera uniform; дальние деревья не должны обрезаться на старой границе
+`100 м`. Haze остаётся scene-owned опцией в `WorldConfig`: Autumn включает
+её с tuned density/start distance, а Night может передать `HazeSettings::NONE`
+без отдельной ветки в renderer.
+
+`sky.wgsl` добавляет bounded painterly horizon/forest underpainting поверх
+градиента, чтобы дальний лес переходил в воздух, а небо не выглядело
+обрезанным. `grid.wgsl` получает face normals от tree geometry и применяет
+normal-aware bark lighting/grain перед тем же haze contract; character/debug
+vertices используют нейтральный up-normal.
 
 ## Shadows
 
