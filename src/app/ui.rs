@@ -190,43 +190,76 @@ pub(crate) fn draw(state: &mut State, window: &Window) -> UiFrame {
                     })
                     .body(|ui| {
                         ui.small(format!(
-                            "Locomotion: {} · Shift run",
+                            "Locomotion: {}",
                             state.character.animation_state(state.physics.snapshot())
                         ));
                         controls::shortcut_line(
                             ui,
-                            &[("W", true), ("/", false), ("S", true)],
-                            "move along facing ·",
-                        );
-                        controls::shortcut_line(
-                            ui,
-                            &[("A", true), ("/", false), ("D", true)],
-                            "turn ·",
-                        );
-                        controls::shortcut_line(ui, &[("S", true)], "backs up");
-                        controls::shortcut_line(ui, &[("LMB drag", true)], "orbit ·");
-                        controls::shortcut_line(ui, &[("wheel", true)], "zoom");
-                        controls::shortcut_line(ui, &[("P", true)], "restart scripted route ·");
-                        controls::shortcut_line(ui, &[("K", true)], "free/follow camera");
-                        controls::shortcut_line(ui, &[("U", true)], "mutate selected dab ·");
-                        controls::shortcut_line(ui, &[("C", true)], "copy runtime debug");
-                        controls::shortcut_line(ui, &[("F", true)], "raw/finish ·");
-                        controls::shortcut_line(ui, &[("D", true)], "depth debug ·");
-                        controls::shortcut_line(ui, &[("L", true)], "shadow ·");
-                        controls::shortcut_line(ui, &[("B", true)], "brush atlas");
-                        controls::shortcut_line(
-                            ui,
                             &[
-                                ("R", true),
+                                ("W", true),
                                 ("/", false),
-                                ("H", true),
-                                ("/", false),
-                                ("G", true),
+                                ("A", true),
                                 ("/", false),
                                 ("S", true),
+                                ("/", false),
+                                ("D", true),
                             ],
-                            "RGB/height/coverage/streak",
+                            "move, camera-relative ·",
                         );
+                        controls::shortcut_line(ui, &[("Shift", true)], "run ·");
+                        controls::shortcut_line(
+                            ui,
+                            &[("Alt", true), ("/", false), ("CapsLock", true)],
+                            "walk ·",
+                        );
+                        controls::shortcut_line(ui, &[("Space", true)], "jump ·");
+                        controls::shortcut_line(
+                            ui,
+                            &[("F", true), ("/", false), ("RMB", true)],
+                            "strafe ·",
+                        );
+                        controls::shortcut_line(ui, &[("LMB drag", true)], "look ·");
+                        controls::shortcut_line(ui, &[("wheel", true)], "zoom ·");
+                        controls::shortcut_line(ui, &[("`", true)], "debug keys");
+                        if state.debug_keys {
+                            controls::shortcut_line(
+                                ui,
+                                &[
+                                    ("1", true),
+                                    ("/", false),
+                                    ("2", true),
+                                    ("/", false),
+                                    ("3", true),
+                                ],
+                                "clear preset ·",
+                            );
+                            controls::shortcut_line(
+                                ui,
+                                &[("+", true), ("/", false), ("-", true)],
+                                "zoom ·",
+                            );
+                            controls::shortcut_line(ui, &[("K", true)], "free/follow camera ·");
+                            controls::shortcut_line(ui, &[("P", true)], "restart scripted route ·");
+                            controls::shortcut_line(ui, &[("U", true)], "mutate selected dab ·");
+                            controls::shortcut_line(ui, &[("C", true)], "copy runtime debug");
+                            controls::shortcut_line(ui, &[("4", true)], "raw/finish ·");
+                            controls::shortcut_line(ui, &[("5", true)], "depth debug ·");
+                            controls::shortcut_line(ui, &[("L", true)], "shadow ·");
+                            controls::shortcut_line(ui, &[("B", true)], "brush atlas");
+                            controls::shortcut_line(
+                                ui,
+                                &[
+                                    ("R", true),
+                                    ("/", false),
+                                    ("H", true),
+                                    ("/", false),
+                                    ("G", true),
+                                    ("/", false),
+                                    ("T", true),
+                                ],
+                                "RGB/height/coverage/streak",
+                            );
+                        }
                     });
             });
     });

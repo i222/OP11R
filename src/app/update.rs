@@ -19,11 +19,13 @@ pub(crate) fn update(state: &mut State) -> Instant {
     let cpu_frame_start = Instant::now();
     state.frame.tick(Instant::now());
     state.replay.update(state.frame.dt, &mut state.physics);
+    // The camera decides what "forward" means; the wanderer then moves relative to it.
+    state.physics.set_camera_yaw(state.frame.camera.yaw);
     state.physics.step(state.frame.dt);
     state.camera_follow.update(
         &mut state.frame.camera,
+        state.frame.dt,
         state.physics.snapshot().ground_point,
-        state.physics.snapshot().heading_yaw,
     );
     camera_collision::keep_above_terrain(
         &mut state.frame.camera,

@@ -85,6 +85,8 @@ pub(crate) struct State {
     pub(super) capture_feedback: Option<&'static str>,
     pub(super) capture_feedback_until: Option<Instant>,
     pub(super) brush_texture_ids: Vec<egui::TextureId>,
+    /// Backquote toggles the debug keys. Movement keys always work.
+    pub(super) debug_keys: bool,
     pub(super) show_brush_atlas: bool,
     pub(super) brush_channel: usize,
     pub(super) mouse_orbiting: bool,
@@ -250,6 +252,9 @@ impl State {
             dab_batch.append_layer(layer.kind(), layer.dabs().iter().copied());
         }
         let physics = PhysicsState::new(world_definition, physics_packet);
+        // The view starts behind the wanderer, facing the way he faces.
+        let mut camera_follow = CameraFollow::new();
+        camera_follow.face(physics.snapshot().heading_yaw);
         let mut shadow_renderer = ShadowRenderer::new(&device, &camera_bind_group_layout);
         shadow_renderer.set_enabled(&queue, quality.shadows);
         let world_renderer = WorldRenderer::new(
@@ -363,7 +368,7 @@ impl State {
             physics,
             replay: InputReplay::new(),
             character,
-            camera_follow: CameraFollow::new(),
+            camera_follow,
             asset_report,
             clips_report,
             capture_supported,
@@ -371,6 +376,7 @@ impl State {
             capture_feedback: None,
             capture_feedback_until: None,
             brush_texture_ids,
+            debug_keys: false,
             show_brush_atlas: false,
             brush_channel: 0,
             mouse_orbiting: false,
@@ -431,7 +437,10 @@ impl State {
                 .determinant()
         );
         println!(
-            "Controls: LMB drag orbit, W/S move, A/D turn, P replay, K follow camera, arrows orbit, +/- zoom, U mutate Dab, B atlas, F raw/finish, D depth debug, L shadow, R/H/G/S channels, 1/2/3 clear, Escape close"
+            "Controls: WASD or arrows move (camera-relative), Shift run, Alt or CapsLock walk, Space jump, F or RMB strafe, LMB drag look, wheel zoom, Backquote debug keys, Escape close"
+        );
+        println!(
+            "Debug keys (after Backquote): 1/2/3 clear, +/- zoom, P replay, K follow camera, U mutate Dab, B atlas, C copy debug, 4 raw/finish, 5 depth, L shadow, R/H/G/T channels"
         );
         println!(
             "Body asset report: {} (use --body-asset <path> for an override)",
@@ -467,8 +476,9 @@ impl State {
             .orbit(&mut self.frame.camera, yaw_delta, pitch_delta);
     }
 
-    pub(crate) fn zoom_camera(&mut self, amount: f32) {
-        self.frame.camera.zoom(amount);
+    /// Zooms in by `steps` wheel steps (negative zooms out).
+    pub(crate) fn zoom_camera(&mut self, steps: f32) {
+        self.camera_follow.zoom(&mut self.frame.camera, steps);
     }
 
     pub(crate) fn set_mouse_orbiting(&mut self, orbiting: bool) {

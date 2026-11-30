@@ -43,10 +43,6 @@ impl WorldBounds {
         }
     }
 
-    pub fn contains(self, position: Vec2) -> bool {
-        position.x.abs() <= self.extent && position.y.abs() <= self.extent
-    }
-
     pub const fn playable_extent(self) -> f32 {
         self.physics_extent
     }
@@ -114,9 +110,12 @@ impl WorldDefinition {
     pub fn spawn(self) -> SpawnPoint {
         let z = self.config.player_start_z;
         SpawnPoint {
-            x: self.path_center_x(z),
+            x: self
+                .config
+                .player_start_x
+                .unwrap_or_else(|| self.path_center_x(z)),
             z,
-            heading_yaw: 0.0,
+            heading_yaw: self.config.player_start_heading,
         }
     }
 
@@ -183,12 +182,13 @@ mod tests {
         assert_eq!(definition.seed.value(), 42);
         assert_eq!(definition.bounds().extent, 48.0);
         assert_eq!(definition.bounds().playable_extent(), 47.2);
-        assert!(definition.bounds().contains(Vec2::new(spawn.x, spawn.z)));
+        let extent = definition.bounds().extent;
+        assert!(spawn.x.abs() <= extent && spawn.z.abs() <= extent);
         assert_eq!(spawn.z, -24.0);
     }
 
     #[test]
-    fn stage2_definition_expands_render_field_without_moving_compatibility_spawn() {
+    fn stage2_definition_expands_render_field_and_spawns_at_reference_start() {
         let definition = WorldDefinition::autumn_stage2();
         let spawn = definition.spawn();
 
@@ -196,8 +196,12 @@ mod tests {
         assert_eq!(definition.bounds().playable_extent(), 192.0);
         assert_eq!(definition.config.terrain_cells, 256);
         assert_eq!(definition.config.content_extent, 150.0);
-        assert_eq!(spawn.z, -24.0);
-        assert!(definition.bounds().contains(Vec2::new(spawn.x, spawn.z)));
+        // Reference START (0, 78), facing −z toward the clearing (yaw π).
+        assert_eq!(spawn.x, 0.0);
+        assert_eq!(spawn.z, 78.0);
+        assert!((spawn.heading_yaw - std::f32::consts::PI).abs() < 1e-6);
+        let extent = definition.bounds().extent;
+        assert!(spawn.x.abs() <= extent && spawn.z.abs() <= extent);
     }
 
     #[test]

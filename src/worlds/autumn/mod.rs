@@ -13,6 +13,7 @@ pub(crate) mod undergrowth_dabs;
 
 use crate::{
     engine::world::WorldDefinition,
+    engine::world::config::WorldConfig,
     engine::world::seed::SeedDomain,
     engine::{
         contracts::{
@@ -85,13 +86,7 @@ impl WorldSource for AutumnWorldBuilder {
                     tier,
                     render_layers: RenderLayerMask::for_tier(tier),
                     visibility: VisibilityRange::for_tier(tier),
-                    collider: if instance.ground.x.abs() <= definition.config.physics_extent
-                        && instance.ground.y.abs() <= definition.config.physics_extent
-                    {
-                        ColliderKind::Capsule
-                    } else {
-                        ColliderKind::None
-                    },
+                    collider: tree_collider_kind(tier, instance.ground, definition.config),
                     casts_shadow: true,
                 }
             })
@@ -160,16 +155,15 @@ impl WorldSource for AutumnWorldBuilder {
             .objects()
             .iter()
             .zip(&tree_layouts)
-            .filter(|(object, _)| object.collider == ColliderKind::Capsule)
+            .filter(|(object, _)| object.collider == ColliderKind::Cylinder)
             .map(|(object, tree_layout)| {
                 let trunk = &tree_layout.branches[0];
-                let trunk_start = trunk.points[0];
-                let trunk_end = *trunk.points.last().expect("tree trunk has a top point");
+                let base = trunk.points[0];
                 ColliderPacket {
                     object_id: object.id,
-                    center: trunk_start.lerp(trunk_end, 0.5),
-                    half_height: (trunk_end.y - trunk_start.y).abs() * 0.5,
-                    radius: trunk.radii[0] * 1.2,
+                    center: glam::Vec3::new(base.x, base.y + TREE_COLLIDER_CENTRE_HEIGHT, base.z),
+                    half_height: TREE_COLLIDER_HALF_HEIGHT,
+                    radius: trunk.radii[0] * TREE_COLLIDER_RADIUS_SCALE,
                 }
             })
             .collect();
@@ -187,6 +181,26 @@ impl WorldSource for AutumnWorldBuilder {
     }
 }
 
+/// Reference collider policy (`src/world/forest.js`): only near trees within
+/// 60 m of the way block the wanderer. Everything else is walk-through.
+const COLLIDER_WAY_DISTANCE: f32 = 60.0;
+/// Reference tree colliders (`src/world/forest.js`, `src/main.js`): radius
+/// `1.15 · r`, half-height 5 m, centred 4.5 m above the ground.
+const TREE_COLLIDER_RADIUS_SCALE: f32 = 1.15;
+const TREE_COLLIDER_HALF_HEIGHT: f32 = 5.0;
+const TREE_COLLIDER_CENTRE_HEIGHT: f32 = 4.5;
+
+fn tree_collider_kind(tier: WorldTier, ground: glam::Vec2, config: WorldConfig) -> ColliderKind {
+    let inside_playable =
+        ground.x.abs() <= config.physics_extent && ground.y.abs() <= config.physics_extent;
+    let near_the_way = config.way_distance(ground.x, ground.y) < COLLIDER_WAY_DISTANCE;
+    if tier == WorldTier::Near && inside_playable && near_the_way {
+        ColliderKind::Cylinder
+    } else {
+        ColliderKind::None
+    }
+}
+
 fn tree_source_class(source: tree::TreeSource) -> u32 {
     match source {
         tree::TreeSource::Stage1Authored => 0,
@@ -197,32 +211,45 @@ fn tree_source_class(source: tree::TreeSource) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{AutumnWorldBuilder, WorldSource};
+    use super::{AutumnWorldBuilder, COLLIDER_WAY_DISTANCE, WorldSource, WorldTier};
     use crate::engine::contracts::ColliderKind;
     use crate::engine::world::WorldDefinition;
 
     #[test]
-    fn stage2_assigns_tree_colliders_inside_playable_bounds() {
+    fn tree_colliders_follow_the_reference_policy() {
         let definition = WorldDefinition::autumn_stage2();
         let mut progress = |_, _| {};
         let output = AutumnWorldBuilder.build(definition, &mut progress);
-        let extent = definition.config.physics_extent;
-        let playable_trees = output
+        let config = definition.config;
+
+        let cylinders = output
             .layout
             .objects()
             .iter()
-            .filter(|object| object.ground.x.abs() <= extent && object.ground.y.abs() <= extent)
+            .filter(|object| object.collider == ColliderKind::Cylinder)
             .count();
+        assert!(
+            cylinders > 3,
+            "too few near trees beside the way: {cylinders}"
+        );
+        assert_eq!(output.physics_packet.tree_colliders().len(), cylinders);
 
-        assert!(playable_trees > 3);
-        assert_eq!(output.physics_packet.tree_colliders().len(), playable_trees);
+        for object in output.layout.objects() {
+            if object.collider == ColliderKind::Cylinder {
+                assert_eq!(object.tier, WorldTier::Near);
+                assert!(
+                    config.way_distance(object.ground.x, object.ground.y) < COLLIDER_WAY_DISTANCE
+                );
+            }
+        }
         assert!(
             output
                 .layout
                 .objects()
                 .iter()
-                .any(|object| object.tier != super::WorldTier::Near
-                    && object.collider == ColliderKind::Capsule)
+                .any(|object| object.tier != WorldTier::Near
+                    && object.collider == ColliderKind::None),
+            "far trees must stay walk-through"
         );
     }
 }

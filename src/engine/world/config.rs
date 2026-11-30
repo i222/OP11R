@@ -42,6 +42,10 @@ pub struct WorldConfig {
     /// it without branching inside those renderers.
     pub haze: HazeSettings,
     pub player_start_z: f32,
+    /// Authored start x. `None` centres the start on the way at `player_start_z`.
+    pub player_start_x: Option<f32>,
+    /// Heading at spawn and after a respawn, in radians: 0 faces +z and π faces −z.
+    pub player_start_heading: f32,
     pub clearing_x: f32,
     pub clearing_z: f32,
     pub clearing_radius: f32,
@@ -243,6 +247,8 @@ pub const WORLD_CONFIG: WorldConfig = WorldConfig {
     path_profile: PathProfile::LegacySinusoid,
     haze: HazeSettings::DEFAULT,
     player_start_z: -24.0,
+    player_start_x: None,
+    player_start_heading: 0.0,
     clearing_x: 12.0,
     clearing_z: -34.0,
     clearing_radius: 12.0,
@@ -268,7 +274,10 @@ pub const AUTUMN_WORLD_CONFIG: WorldConfig = WorldConfig {
     path_width: 2.4,
     path_profile: PathProfile::ReferenceSpline,
     haze: HazeSettings::DEFAULT,
-    player_start_z: -24.0,
+    // Reference START (0, 78), facing the clearing along −z (`src/main.js`, yaw π).
+    player_start_z: 78.0,
+    player_start_x: Some(0.0),
+    player_start_heading: std::f32::consts::PI,
     clearing_x: 11.0,
     clearing_z: -96.0,
     clearing_radius: 21.0,

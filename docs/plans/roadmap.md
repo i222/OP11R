@@ -48,6 +48,10 @@ Future work focuses on measured Autumn comparisons: composition and density,
 dab material/impasto, palette and lighting, haze/sky/shadows/finish, character
 presentation, and camera behavior. Pixel parity is not promised.
 
+Detailed plan: [Stage 3 Autumn parity plan](stage-3-autumn-parity-plan.md).
+Milestone M1 (mechanics and collisions) is implemented; its manual macOS check is
+still open.
+
 ## After Stage 3
 
 Aurora can be added as a separate world module over the engine contracts:

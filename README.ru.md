@@ -59,6 +59,16 @@ material parity в этот срез не входят.
 
 Подробный план: [Stage 2.5 engine/world modularization](docs/plans/stage-2.5-engine-world-modularization-plan.md).
 
+### Stage 3 — визуальная parity Autumn (в работе)
+
+Stage 3 приближает Autumn wood к оригинальному Oil Paint project. Milestone M1
+(механика и коллизии) реализован: kinematic character controller, правила
+locomotion эталона, trunk colliders для ближних деревьев, follow-камера эталона
+и привязки управления эталона. Ручная проверка на macOS и pointer-lock spike
+ещё открыты.
+
+Подробный план: [Stage 3 Autumn parity plan](docs/plans/stage-3-autumn-parity-plan.md).
+
 ## Предпросмотр
 
 ![Общий вид Autumn world на Stage 1](docs/media/screenshot-1795942477954.png)
@@ -141,26 +151,29 @@ cargo run --release -- \
 
 ## Управление
 
-Основное управление:
+Основное управление (привязки эталона):
 
-- `1` / `2` / `3` — clear preset: warm / cool / dark;
-- стрелки или drag ЛКМ — orbit camera;
-- `+` / `-` и wheel — zoom;
-- `W` / `S` — движение вперёд / назад;
-- `A` / `D` — поворот персонажа;
-- `Shift` + `W` / `S` — бег;
-- `P` — scripted replay;
-- `K` — free / follow camera;
+- `W` / `A` / `S` / `D` или стрелки — движение относительно камеры;
+- `Shift` — бег; `Alt` или `CapsLock` (переключатель) — ходьба;
+- `Space` — прыжок;
+- `F` или правая кнопка мыши — стрейф;
+- drag ЛКМ — взгляд мышью: камера поворачивается вслед за мышью;
+- wheel — приближение и отдаление;
+- `Backquote` — включить или выключить debug-клавиши;
 - `Escape` — закрыть окно.
 
-Диагностика renderer:
+Debug-клавиши, работают после `Backquote`:
 
+- `1` / `2` / `3` — clear preset: warm / cool / dark;
+- `+` / `-` — zoom;
+- `K` — free / follow camera; в free-режиме drag вращает камеру, wheel приближает и отдаляет;
+- `P` — scripted replay;
 - `U` — изменить выбранный dab;
-- `F` — raw scene / finish pass;
-- `D` — depth/world-position debug;
+- `4` — raw scene / finish pass;
+- `5` — depth/world-position debug;
 - `L` — включить или выключить static shadow;
 - `B` — показать brush atlas;
-- `R` / `H` / `G` / `S` — переключить debug channel;
+- `R` / `H` / `G` / `T` — переключить debug channel;
 - `C` — скопировать runtime diagnostics;
 - camera button — сохранить PNG с timestamp и runtime report в `artifacts/`.
 
@@ -209,6 +222,8 @@ shaders/
 - paint mode для пользователя отсутствует: dabs генерируются сценой;
 - character skinning и полноценная анимационная parity находятся в работе;
 - visual parity с оригиналом пока не заявляется;
+- взгляд мышью пока работает через drag ЛКМ; pointer lock не реализован;
+- gamepad не поддерживается;
 - release packaging, installer и CI пока не настроены.
 
 ## Лицензии и attribution

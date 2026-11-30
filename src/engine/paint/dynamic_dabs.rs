@@ -301,6 +301,7 @@ mod tests {
         PlayerSnapshot {
             position: Vec3::new(0.0, 1.0, -2.0),
             velocity: Vec3::new(0.0, 0.0, 5.0),
+            speed: 5.0,
             heading_yaw: 0.0,
             ground_point: Vec3::new(0.0, 0.0, -2.0),
             ray_length: 1.0,

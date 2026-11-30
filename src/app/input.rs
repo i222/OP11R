@@ -1,8 +1,9 @@
 //! Application input routing.
 //!
 //! This module translates native window events into changes to the shared
-//! application state. Physics remains authoritative for movement keys; camera,
-//! render-mode, and debug controls are routed to their owning state services.
+//! application state. Movement keys go to physics first, as in the reference.
+//! Debug keys are routed only while the Backquote debug layer is on, so the
+//! original letters (A, D, F, S, W) always move the wanderer.
 
 use crate::{
     app::config::ClearPreset,
@@ -39,6 +40,11 @@ pub(crate) fn handle_window_event(
 
             match event.physical_key {
                 PhysicalKey::Code(KeyCode::Escape) => event_loop.exit(),
+                PhysicalKey::Code(KeyCode::Backquote) => {
+                    state.debug_keys = !state.debug_keys;
+                    redraw_with_title(state, window);
+                }
+                _ if !state.debug_keys => {}
                 PhysicalKey::Code(KeyCode::Digit1) => {
                     state.set_clear(ClearPreset::WARM);
                     redraw_with_title(state, window);
@@ -51,28 +57,12 @@ pub(crate) fn handle_window_event(
                     state.set_clear(ClearPreset::DARK);
                     redraw_with_title(state, window);
                 }
-                PhysicalKey::Code(KeyCode::ArrowLeft) => {
-                    state.orbit_camera(-0.12, 0.0);
-                    redraw_with_title(state, window);
-                }
-                PhysicalKey::Code(KeyCode::ArrowRight) => {
-                    state.orbit_camera(0.12, 0.0);
-                    redraw_with_title(state, window);
-                }
-                PhysicalKey::Code(KeyCode::ArrowUp) => {
-                    state.orbit_camera(0.0, 0.08);
-                    redraw_with_title(state, window);
-                }
-                PhysicalKey::Code(KeyCode::ArrowDown) => {
-                    state.orbit_camera(0.0, -0.08);
-                    redraw_with_title(state, window);
-                }
                 PhysicalKey::Code(KeyCode::Equal) => {
-                    state.zoom_camera(0.16);
+                    state.zoom_camera(1.0);
                     redraw_with_title(state, window);
                 }
                 PhysicalKey::Code(KeyCode::Minus) => {
-                    state.zoom_camera(-0.16);
+                    state.zoom_camera(-1.0);
                     redraw_with_title(state, window);
                 }
                 PhysicalKey::Code(KeyCode::KeyC) => {
@@ -84,11 +74,9 @@ pub(crate) fn handle_window_event(
                     window.request_redraw();
                 }
                 PhysicalKey::Code(KeyCode::KeyK) => {
-                    state.camera_follow.toggle(
-                        &mut state.frame.camera,
-                        state.physics.snapshot().heading_yaw,
-                        state.physics.snapshot().ground_point,
-                    );
+                    state
+                        .camera_follow
+                        .toggle(state.physics.snapshot().heading_yaw);
                     window.request_redraw();
                 }
                 PhysicalKey::Code(KeyCode::KeyU) => {
@@ -99,11 +87,11 @@ pub(crate) fn handle_window_event(
                     state.show_brush_atlas = !state.show_brush_atlas;
                     window.request_redraw();
                 }
-                PhysicalKey::Code(KeyCode::KeyF) => {
+                PhysicalKey::Code(KeyCode::Digit4) => {
                     state.finish_renderer.toggle(&state.queue);
                     window.request_redraw();
                 }
-                PhysicalKey::Code(KeyCode::KeyD) => {
+                PhysicalKey::Code(KeyCode::Digit5) => {
                     state.finish_renderer.toggle_depth_debug(&state.queue);
                     window.request_redraw();
                 }
@@ -123,7 +111,7 @@ pub(crate) fn handle_window_event(
                     state.brush_channel = 2;
                     window.request_redraw();
                 }
-                PhysicalKey::Code(KeyCode::KeyS) => {
+                PhysicalKey::Code(KeyCode::KeyT) => {
                     state.brush_channel = 3;
                     window.request_redraw();
                 }
@@ -141,6 +129,18 @@ pub(crate) fn handle_window_event(
             }
             true
         }
+        WindowEvent::MouseInput {
+            state: button_state,
+            button: MouseButton::Right,
+            ..
+        } => {
+            if !egui_consumed || *button_state == ElementState::Released {
+                state
+                    .physics
+                    .set_mouse_strafe(*button_state == ElementState::Pressed);
+            }
+            true
+        }
         WindowEvent::CursorMoved { position, .. } => {
             let moved = state.cursor_moved(*position, !egui_consumed);
             if moved {
@@ -153,11 +153,12 @@ pub(crate) fn handle_window_event(
             true
         }
         WindowEvent::MouseWheel { delta, .. } if !egui_consumed => {
-            let zoom = match delta {
-                MouseScrollDelta::LineDelta(_, lines) => *lines * 0.12,
-                MouseScrollDelta::PixelDelta(delta) => delta.y as f32 * 0.004,
+            // Scrolling up zooms in, in wheel steps.
+            let steps = match delta {
+                MouseScrollDelta::LineDelta(_, lines) => *lines,
+                MouseScrollDelta::PixelDelta(delta) => delta.y as f32 / 30.0,
             };
-            state.zoom_camera(zoom);
+            state.zoom_camera(steps);
             redraw_with_title(state, window);
             true
         }

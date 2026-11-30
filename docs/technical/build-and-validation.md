@@ -24,8 +24,10 @@ git diff --check
 ```
 
 `cargo test` covers deterministic seed/surface contracts, packet ownership,
-LOD/ring behavior, dab semantics, physics adapters, and the synthetic world
-source. GPU shader behavior still needs a native run on the target platform.
+LOD/ring behavior, dab semantics, the kinematic character controller and
+locomotion rules, trunk collisions, camera follow and obstruction, and the
+synthetic world source. GPU shader behavior still needs a native run on the
+target platform.
 
 ## Native smoke checks
 
@@ -36,11 +38,12 @@ cargo run --release -- --no-setup --quality low --resolution 800x500 --clear war
 cargo run --release -- --no-setup --quality balanced --resolution 960x640 --clear warm
 ```
 
-Check window creation, GPU adapter/backend diagnostics, resize, warm/cool/dark
-presets, orbit/zoom, movement/sprint, follow camera, replay, camera
-obstruction, finish/depth/shadow/brush controls, screenshot capture, runtime
-reports, and clean shutdown. Compare deterministic runtime fields with the
-Stage 2 checkpoints in `docs/media/`.
+Check window creation, GPU adapter/backend diagnostics, resize, movement with
+run, walk, jump and strafe, drag look and wheel zoom, the debug layer toggled
+with `Backquote` (warm/cool/dark presets, K follow/free camera, P replay,
+finish/depth/shadow/brush keys on 4, 5, L, and B), camera obstruction by
+trunks, screenshot capture, runtime reports, and clean shutdown. Compare
+deterministic runtime fields with the Stage 2 checkpoints in `docs/media/`.
 
 ## Assets
 

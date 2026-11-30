@@ -3,6 +3,8 @@
 #![allow(unused_imports)]
 
 pub(crate) mod camera_collision;
+pub(crate) mod controller;
+pub(crate) mod locomotion;
 pub(crate) mod movement;
 pub(crate) mod rapier;
 

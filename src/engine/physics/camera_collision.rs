@@ -13,6 +13,10 @@ const CAMERA_COLLIDER_MARGIN: f32 = 0.20;
 const MIN_CAMERA_PITCH: f32 = 0.08;
 const MAX_CAMERA_PITCH: f32 = 1.35;
 const COLLISION_PATH_START: f32 = 0.35;
+/// Reference Follow rates (`src/figure/camera.js`): the boom comes in fast when
+/// something is in the way and eases back out slowly.
+const POKE_IN_RATE: f32 = 18.0;
+const EASE_OUT_RATE: f32 = 2.5;
 
 pub fn keep_above_terrain(camera: &mut Camera, surface: &SurfaceRaster) {
     camera.pitch = camera.pitch.max(MIN_CAMERA_PITCH);
@@ -55,31 +59,37 @@ fn max_penetration(camera: &Camera, position: glam::Vec3, surface: &SurfaceRaste
     penetration
 }
 
-/// Shortens the camera boom when a near world collider lies between the
-/// camera target and the requested camera position.
+/// Pulls the camera in when a near world collider lies between the camera
+/// target and the wanted camera position, and eases it back out once the way
+/// is clear.
 ///
 /// Physics remains authoritative for player movement. This query only changes
-/// the camera's presentation distance and restores the requested distance
-/// smoothly when the obstruction disappears.
+/// the camera's presentation distance. The boom is damped from its current
+/// value, so an obstruction never makes the camera jump.
 pub fn keep_behind_colliders(camera: &mut Camera, colliders: &[ColliderPacket], dt: f32) {
-    camera.restore_unobstructed_distance(dt);
     let desired_distance = camera.desired_distance();
-    if desired_distance <= MIN_CAMERA_DISTANCE {
-        return;
+    let obstruction = if desired_distance > MIN_CAMERA_DISTANCE {
+        nearest_obstruction(camera, colliders)
+    } else {
+        None
+    };
+    match obstruction {
+        Some(safe_distance) => camera.ease_distance(safe_distance, POKE_IN_RATE, dt),
+        None => camera.ease_distance(desired_distance, EASE_OUT_RATE, dt),
     }
+}
 
+/// The longest boom that keeps the wanted position in the clear, or `None`
+/// when no collider lies on the way.
+fn nearest_obstruction(camera: &Camera, colliders: &[ColliderPacket]) -> Option<f32> {
+    let desired_distance = camera.desired_distance();
     let start = camera.target;
     let end = camera.position_at(desired_distance);
-    let Some(hit) = colliders
+    let hit = colliders
         .iter()
         .filter_map(|collider| segment_collider_hit(start, end, *collider))
-        .min_by(|left, right| left.total_cmp(right))
-    else {
-        return;
-    };
-
-    let safe_distance = (hit * desired_distance - CAMERA_COLLIDER_MARGIN).max(0.0);
-    camera.apply_obstruction(safe_distance);
+        .min_by(|left, right| left.total_cmp(right))?;
+    Some((hit * desired_distance - CAMERA_COLLIDER_MARGIN).max(0.0))
 }
 
 fn segment_collider_hit(start: Vec3, end: Vec3, collider: ColliderPacket) -> Option<f32> {
@@ -126,23 +136,31 @@ mod tests {
         contracts::{ColliderPacket, ObjectId},
     };
 
-    #[test]
-    fn obstruction_shortens_camera_and_restores_requested_distance() {
-        let mut camera = Camera::default();
-        let desired_position = camera.position();
-        let direction = (desired_position - camera.target).normalize();
-        let obstacle_center = camera.target + direction * 6.0;
-        let collider = ColliderPacket {
+    /// A trunk-sized collider six metres out along the camera's boom.
+    fn boom_obstacle(camera: &Camera) -> ColliderPacket {
+        let direction = (camera.position() - camera.target).normalize();
+        ColliderPacket {
             object_id: ObjectId(7),
-            center: obstacle_center,
+            center: camera.target + direction * 6.0,
             half_height: 2.0,
             radius: 0.7,
-        };
+        }
+    }
+
+    #[test]
+    fn obstruction_pulls_camera_in_and_eases_it_back_out() {
+        let mut camera = Camera::default();
+        let collider = boom_obstacle(&camera);
 
         keep_behind_colliders(&mut camera, &[collider], 1.0 / 60.0);
         assert!(camera.distance < camera.desired_distance());
 
-        for _ in 0..120 {
+        // The way is clear: the boom eases out, it does not snap back.
+        keep_behind_colliders(&mut camera, &[], 1.0 / 60.0);
+        assert!(camera.desired_distance() - camera.distance > 0.5);
+
+        // Four seconds at the reference ease-out rate are enough to return.
+        for _ in 0..240 {
             keep_behind_colliders(&mut camera, &[], 1.0 / 60.0);
         }
         assert!((camera.distance - camera.desired_distance()).abs() < 0.01);

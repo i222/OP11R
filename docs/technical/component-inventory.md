@@ -38,7 +38,8 @@ this repository, not the reference project's browser source.
 - `src/engine/character/` — GLB probing, skinning, animation, and the
   placeholder character bridge;
 - `src/engine/camera/` — orbit and follow camera services;
-- `src/engine/physics/` — Rapier adapter and camera obstruction;
+- `src/engine/physics/` — Rapier adapter, the kinematic character controller,
+  locomotion rules, trunk colliders, and camera obstruction;
 - `src/engine/paint/` — brush atlas, dab data, dynamic dab effects, and shared
   render frame;
 - `src/engine/render/` — terrain mesh/targets and terrain, world, dab, sky,

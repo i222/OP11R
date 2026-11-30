@@ -1,7 +1,17 @@
 //! Engine-owned physics service.
+//!
+//! Static world colliders (terrain, boundary walls and tree cylinders) live in
+//! one Rapier world. The wanderer is a kinematic capsule. The character
+//! controller in `controller.rs` moves it, and the rules in `locomotion.rs`
+//! decide what he asks for each fixed step.
+
+use std::f32::consts::PI;
 
 use glam::{Vec2, Vec3};
-use rapier3d::prelude::*;
+use rapier3d::{
+    control::{EffectiveCharacterMovement, KinematicCharacterController},
+    prelude::*,
+};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
 use crate::{
@@ -9,26 +19,29 @@ use crate::{
         packets::{ColliderPacket, PhysicsPacket},
         surface::SurfaceRaster,
     },
-    engine::physics::movement,
-    engine::world::config::WorldConfig,
-    engine::world::{WorldBounds, WorldDefinition},
+    engine::physics::{
+        controller,
+        locomotion::{Control, Locomotion},
+    },
+    engine::world::{WorldDefinition, config::WorldConfig},
 };
 
 pub const PLAYER_HEIGHT: f32 = 1.8;
 pub const PLAYER_RADIUS: f32 = 0.28;
-// Calibrated to the hydrated Walk clip: 1.353 m stride / 1.333 s cycle.
-pub const PLAYER_SPEED: f32 = 1.0;
-// Calibrated to the hydrated Run clip: 3.571 m stride / 0.667 s cycle.
-pub const SPRINT_SPEED: f32 = 5.35;
 pub const FIXED_DT: f32 = 1.0 / 60.0;
 
 const PLAYER_HALF_HEIGHT: f32 = PLAYER_HEIGHT * 0.5;
-const SNAP_TO_GROUND: f32 = 0.45;
+/// Reference leash: beyond this way distance he is sent back to START (`src/main.js`).
+const LEASH_WAY_DISTANCE: f32 = 78.0;
+/// Reference respawn: feet this far below the terrain also send him back.
+const RESPAWN_DEPTH: f32 = 6.0;
 
 #[derive(Clone, Copy, Debug)]
 pub struct PlayerSnapshot {
     pub position: Vec3,
     pub velocity: Vec3,
+    /// Locomotion speed in m/s: the ramped gait speed, as the reference `player.speed`.
+    pub speed: f32,
     pub heading_yaw: f32,
     pub ground_point: Vec3,
     pub ray_length: f32,
@@ -39,13 +52,14 @@ pub struct PlayerSnapshot {
 }
 
 impl PlayerSnapshot {
-    fn from_position(position: Vec3) -> Self {
+    fn from_position(position: Vec3, heading_yaw: f32) -> Self {
         Self {
             position,
             velocity: Vec3::ZERO,
-            heading_yaw: 0.0,
+            speed: 0.0,
+            heading_yaw,
             ground_point: Vec3::new(position.x, position.y - PLAYER_HALF_HEIGHT, position.z),
-            ray_length: PLAYER_HALF_HEIGHT + SNAP_TO_GROUND,
+            ray_length: PLAYER_HALF_HEIGHT + controller::SNAP_TO_GROUND,
             grounded: false,
             sprinting: false,
             backward: false,
@@ -54,20 +68,39 @@ impl PlayerSnapshot {
     }
 }
 
+/// Held keys and toggles that feed the player controls.
+#[derive(Clone, Copy, Debug, Default)]
+struct Keys {
+    forward: bool,
+    back: bool,
+    left: bool,
+    right: bool,
+    sprint: bool,
+    walk_held: bool,
+    walk_toggle: bool,
+    strafe_key: bool,
+    strafe_mouse: bool,
+    jump_held: bool,
+    jump_pressed: bool,
+}
+
 pub struct PhysicsState {
     world: PhysicsWorld,
     config: WorldConfig,
+    terrain: SurfaceRaster,
     player_body: RigidBodyHandle,
     player_collider: ColliderHandle,
+    controller: KinematicCharacterController,
+    locomotion: Locomotion,
+    keys: Keys,
+    /// Camera-relative request: `x` right, `y` forward.
     move_input: Vec2,
-    left: bool,
-    right: bool,
-    forward: bool,
-    backward: bool,
-    sprinting: bool,
-    initial_position: Vec3,
-    heading_yaw: f32,
+    /// Direction the camera looks, in the heading convention (camera yaw + π).
+    look_yaw: f32,
+    spawn_position: Vec3,
+    spawn_heading: f32,
     accumulator: f32,
+    velocity: Vec3,
     snapshot: PlayerSnapshot,
     tree_collisions: Vec<ColliderPacket>,
 }
@@ -78,7 +111,6 @@ impl PhysicsState {
         let config = definition.config;
         let mut world = PhysicsWorld::new();
         world.integration_parameters.dt = FIXED_DT;
-        world.integration_parameters.max_ccd_substeps = 2;
 
         let terrain_body = world.bodies.insert(RigidBodyBuilder::fixed().build());
         let terrain_collider =
@@ -94,12 +126,8 @@ impl PhysicsState {
         let tree_collisions = physics_packet.tree_colliders().to_vec();
         let tree_body = world.bodies.insert(RigidBodyBuilder::fixed().build());
         for collision in &tree_collisions {
-            let tree_collider = ColliderBuilder::capsule_y(collision.half_height, collision.radius)
-                .translation(Vector::new(
-                    collision.center.x,
-                    collision.center.y,
-                    collision.center.z,
-                ))
+            let tree_collider = ColliderBuilder::cylinder(collision.half_height, collision.radius)
+                .translation(to_vector(collision.center))
                 .friction(0.9)
                 .restitution(0.0)
                 .build();
@@ -109,88 +137,139 @@ impl PhysicsState {
         }
 
         let spawn = definition.spawn();
-        let start_x = spawn.x;
-        let start_y = surface.height_at(Vec2::new(start_x, spawn.z)) + PLAYER_HALF_HEIGHT;
+        let spawn_position = Vec3::new(
+            spawn.x,
+            surface.height_at(Vec2::new(spawn.x, spawn.z))
+                + PLAYER_HALF_HEIGHT
+                + controller::OFFSET,
+            spawn.z,
+        );
         let player_body = world.bodies.insert(
-            RigidBodyBuilder::dynamic()
-                .translation(Vector::new(start_x, start_y, spawn.z))
-                .lock_rotations()
-                .ccd_enabled(true)
-                .linear_damping(6.0)
+            RigidBodyBuilder::kinematic_position_based()
+                .translation(to_vector(spawn_position))
                 .build(),
         );
         let player_collider = world.colliders.insert_with_parent(
             ColliderBuilder::capsule_y(PLAYER_HALF_HEIGHT - PLAYER_RADIUS, PLAYER_RADIUS)
-                .friction(0.8)
+                .friction(0.0)
                 .restitution(0.0)
                 .build(),
             player_body,
             &mut world.bodies,
         );
+        // Builds the broad phase, so the first controller move sees the terrain.
+        world.step();
 
-        let position = Vec3::new(start_x, start_y, spawn.z);
         let mut state = Self {
             world,
             config,
+            terrain: surface.clone(),
             player_body,
             player_collider,
+            controller: controller::character_controller(),
+            locomotion: Locomotion::new(spawn.heading_yaw),
+            keys: Keys::default(),
             move_input: Vec2::ZERO,
-            left: false,
-            right: false,
-            forward: false,
-            backward: false,
-            sprinting: false,
-            initial_position: position,
-            heading_yaw: 0.0,
+            look_yaw: spawn.heading_yaw,
+            spawn_position,
+            spawn_heading: spawn.heading_yaw,
             accumulator: 0.0,
-            snapshot: PlayerSnapshot::from_position(position),
+            velocity: Vec3::ZERO,
+            snapshot: PlayerSnapshot::from_position(spawn_position, spawn.heading_yaw),
             tree_collisions,
         };
         state.update_snapshot();
         state
     }
 
+    /// Routes a key press or release. Returns `false` for keys that belong to
+    /// the rest of the application.
+    ///
+    /// Movement follows the reference: WASD and the arrows move camera-relative,
+    /// Shift sprints, Alt or CapsLock walks, F strafes, and Space jumps.
     pub fn set_key(&mut self, key: PhysicalKey, pressed: bool) -> bool {
-        if matches!(
-            key,
-            PhysicalKey::Code(KeyCode::ShiftLeft | KeyCode::ShiftRight)
-        ) {
-            self.sprinting = pressed;
-            return true;
-        }
-        match key {
-            PhysicalKey::Code(KeyCode::KeyA) => self.right = pressed,
-            PhysicalKey::Code(KeyCode::KeyD) => self.left = pressed,
-            PhysicalKey::Code(KeyCode::KeyW) => self.forward = pressed,
-            PhysicalKey::Code(KeyCode::KeyS) => self.backward = pressed,
+        let PhysicalKey::Code(code) = key else {
+            return false;
+        };
+        let moves = match code {
+            KeyCode::KeyW | KeyCode::ArrowUp => {
+                self.keys.forward = pressed;
+                true
+            }
+            KeyCode::KeyS | KeyCode::ArrowDown => {
+                self.keys.back = pressed;
+                true
+            }
+            KeyCode::KeyA | KeyCode::ArrowLeft => {
+                self.keys.left = pressed;
+                true
+            }
+            KeyCode::KeyD | KeyCode::ArrowRight => {
+                self.keys.right = pressed;
+                true
+            }
+            KeyCode::ShiftLeft | KeyCode::ShiftRight => {
+                self.keys.sprint = pressed;
+                false
+            }
+            KeyCode::AltLeft | KeyCode::AltRight => {
+                self.keys.walk_held = pressed;
+                false
+            }
+            KeyCode::CapsLock => {
+                if pressed {
+                    self.keys.walk_toggle = !self.keys.walk_toggle;
+                }
+                false
+            }
+            KeyCode::KeyF => {
+                self.keys.strafe_key = pressed;
+                false
+            }
+            KeyCode::Space => {
+                // Jump on the press, not while the key is held.
+                if pressed && !self.keys.jump_held {
+                    self.keys.jump_pressed = true;
+                }
+                self.keys.jump_held = pressed;
+                false
+            }
             _ => return false,
+        };
+        if moves {
+            self.update_move_input();
         }
-
-        self.move_input = Vec2::new(
-            self.right as i8 as f32 - self.left as i8 as f32,
-            self.forward as i8 as f32 - self.backward as i8 as f32,
-        );
         true
+    }
+
+    /// Right mouse button held: strafe. The reference requires pointer lock for
+    /// this, which the window does not have yet.
+    pub fn set_mouse_strafe(&mut self, held: bool) {
+        self.keys.strafe_mouse = held;
+    }
+
+    /// Tells the controller where the camera looks. Movement is relative to
+    /// this direction, so the camera yaw is the single source of truth.
+    pub fn set_camera_yaw(&mut self, camera_yaw: f32) {
+        self.look_yaw = camera_yaw + PI;
     }
 
     pub fn set_move_input(&mut self, input: Vec2) {
         self.move_input = Vec2::new(input.x.clamp(-1.0, 1.0), input.y.clamp(-1.0, 1.0));
-        self.left = false;
-        self.right = false;
-        self.forward = false;
-        self.backward = false;
+        self.keys.forward = false;
+        self.keys.back = false;
+        self.keys.left = false;
+        self.keys.right = false;
     }
 
+    /// Replay start: back at START facing the spawn heading, at rest.
     pub fn reset_player(&mut self) {
-        let position = self.initial_position;
-        if let Some(body) = self.world.bodies.get_mut(self.player_body) {
-            body.set_translation(Vector::new(position.x, position.y, position.z), true);
-            body.set_linvel(Vector::ZERO, true);
-        }
+        self.locomotion = Locomotion::new(self.spawn_heading);
         self.set_move_input(Vec2::ZERO);
-        self.heading_yaw = 0.0;
         self.accumulator = 0.0;
-        self.snapshot = PlayerSnapshot::from_position(position);
+        self.velocity = Vec3::ZERO;
+        self.teleport(self.spawn_position);
+        self.snapshot = PlayerSnapshot::from_position(self.spawn_position, self.spawn_heading);
         self.update_snapshot();
     }
 
@@ -214,187 +293,96 @@ impl PhysicsState {
         &self.tree_collisions
     }
 
-    fn step_fixed(&mut self) {
-        let avoidance_turn = self.obstacle_avoidance_turn();
-        self.heading_yaw = movement::turn_heading(
-            self.heading_yaw,
-            self.move_input.x + avoidance_turn,
-            FIXED_DT,
+    fn update_move_input(&mut self) {
+        self.move_input = Vec2::new(
+            self.keys.right as i8 as f32 - self.keys.left as i8 as f32,
+            self.keys.forward as i8 as f32 - self.keys.back as i8 as f32,
         );
-        let world_direction = movement::forward_xz(self.heading_yaw) * self.move_input.y;
-        if let Some(body) = self.world.bodies.get_mut(self.player_body) {
-            let velocity = body.linvel();
-            body.set_linvel(
-                Vector::new(
-                    world_direction.x
-                        * if self.sprinting {
-                            SPRINT_SPEED
-                        } else {
-                            PLAYER_SPEED
-                        },
-                    velocity.y,
-                    world_direction.y
-                        * if self.sprinting {
-                            SPRINT_SPEED
-                        } else {
-                            PLAYER_SPEED
-                        },
-                ),
-                true,
-            );
+    }
+
+    fn control(&mut self) -> Control {
+        Control {
+            move_input: self.move_input,
+            sprint: self.keys.sprint,
+            walk: self.keys.walk_held != self.keys.walk_toggle,
+            strafe: self.keys.strafe_key || self.keys.strafe_mouse,
+            jump: std::mem::take(&mut self.keys.jump_pressed),
         }
+    }
+
+    fn step_fixed(&mut self) {
+        let control = self.control();
+        let planned = self.locomotion.plan(FIXED_DT, control, self.look_yaw);
+        let movement = self.move_character(planned * FIXED_DT);
+        let moved = to_vec3(movement.translation);
+        self.locomotion.commit(FIXED_DT, moved, movement.grounded);
+        self.velocity = moved / FIXED_DT;
+        self.move_body_by(movement.translation);
 
         self.world.step();
-        self.resolve_tree_penetration();
         self.snapshot.fixed_steps += 1;
+        if needs_respawn(self.position(), self.ground_height(), self.config) {
+            self.respawn();
+        }
         self.update_snapshot();
     }
 
-    fn obstacle_avoidance_turn(&self) -> f32 {
-        if self.move_input.y <= 0.05 {
-            return 0.0;
-        }
-
-        let position = Vec2::new(self.snapshot.position.x, self.snapshot.position.z);
-        let forward = movement::forward_xz(self.heading_yaw).normalize_or_zero();
-        if forward.length_squared() < 0.0001 {
-            return 0.0;
-        }
-        let right = Vec2::new(forward.y, -forward.x);
-        let lookahead = if self.sprinting { 6.0 } else { 3.8 };
-        let mut nearest = None;
-
-        for collision in &self.tree_collisions {
-            let center = Vec2::new(collision.center.x, collision.center.z);
-            let offset = center - position;
-            let along = offset.dot(forward);
-            let lateral = offset.dot(right);
-            let corridor = collision.radius + PLAYER_RADIUS + 0.55;
-            if along < -0.35 || along > lookahead || lateral.abs() > corridor {
-                continue;
-            }
-
-            if nearest
-                .as_ref()
-                .map(|(distance, _): &(f32, f32)| along < *distance)
-                .unwrap_or(true)
-            {
-                nearest = Some((along, lateral));
-            }
-        }
-
-        let Some((_, lateral)) = nearest else {
-            return 0.0;
-        };
-
-        let preferred_side = if lateral > 0.05 { -1.0 } else { 1.0 };
-        let sides = [preferred_side, -preferred_side];
-        for side in sides {
-            let obstacle = self
-                .tree_collisions
-                .iter()
-                .filter_map(|collision| {
-                    let center = Vec2::new(collision.center.x, collision.center.z);
-                    let offset = center - position;
-                    let along = offset.dot(forward);
-                    let side_lateral = offset.dot(right);
-                    let corridor = collision.radius + PLAYER_RADIUS + 0.55;
-                    (along >= -0.35 && along <= lookahead && side_lateral.abs() <= corridor)
-                        .then_some((along, collision))
-                })
-                .min_by(|left, right| left.0.total_cmp(&right.0))
-                .map(|(_, collision)| collision);
-
-            let Some(obstacle) = obstacle else {
-                continue;
-            };
-            let clearance = obstacle.radius + PLAYER_RADIUS + 0.38;
-            let bypass_point = Vec2::new(obstacle.center.x, obstacle.center.z)
-                + right * side * clearance
-                + forward * 0.35;
-            if self.bypass_point_is_clear(bypass_point) {
-                return side;
-            }
-        }
-
-        0.0
-    }
-
-    fn bypass_point_is_clear(&self, point: Vec2) -> bool {
-        let bounds = WorldBounds::from_config(self.config);
-        let edge = bounds.playable_extent() - PLAYER_RADIUS - 0.10;
-        if !bounds.contains(point) || point.x.abs() > edge || point.y.abs() > edge {
-            return false;
-        }
-
-        self.tree_collisions.iter().all(|collision| {
-            let center = Vec2::new(collision.center.x, collision.center.z);
-            point.distance(center) >= collision.radius + PLAYER_RADIUS + 0.22
-        })
-    }
-
-    fn resolve_tree_penetration(&mut self) {
-        let tree_collisions = self.tree_collisions.clone();
-        for collision in tree_collisions {
-            self.resolve_tree_collision(collision);
-        }
-    }
-
-    fn resolve_tree_collision(&mut self, collision: ColliderPacket) {
-        let Some(body) = self.world.bodies.get_mut(self.player_body) else {
-            return;
-        };
-        let position = body.translation();
-        let player_bottom = position.y - PLAYER_HALF_HEIGHT;
-        let player_top = position.y + PLAYER_HALF_HEIGHT;
-        let tree_bottom = collision.center.y - collision.half_height - collision.radius;
-        let tree_top = collision.center.y + collision.half_height + collision.radius;
-        if player_top <= tree_bottom || player_bottom >= tree_top {
-            return;
-        }
-
-        let horizontal = Vec2::new(
-            position.x - collision.center.x,
-            position.z - collision.center.z,
+    /// Asks the character controller how far the capsule can go this step.
+    fn move_character(&self, desired: Vec3) -> EffectiveCharacterMovement {
+        let body = self
+            .world
+            .bodies
+            .get(self.player_body)
+            .expect("player body is registered");
+        let pose = *body.position();
+        let shape = self
+            .world
+            .colliders
+            .get(self.player_collider)
+            .expect("player collider is registered")
+            .shape();
+        let queries = self.world.broad_phase.as_query_pipeline(
+            self.world.narrow_phase.query_dispatcher(),
+            &self.world.bodies,
+            &self.world.colliders,
+            QueryFilter::default().exclude_collider(self.player_collider),
         );
-        let distance = horizontal.length();
-        let minimum_distance = collision.radius + PLAYER_RADIUS + 0.02;
-        if distance >= minimum_distance {
-            return;
-        }
+        self.controller
+            .move_shape(FIXED_DT, &queries, shape, &pose, to_vector(desired), |_| {})
+    }
 
-        let normal = if distance > 0.0001 {
-            horizontal / distance
-        } else {
-            let desired = -movement::forward_xz(self.heading_yaw) * self.move_input.y;
-            if desired.length_squared() > 0.0001 {
-                desired.normalize()
-            } else {
-                Vec2::X
-            }
-        };
-        let corrected = normal * minimum_distance;
-        body.set_translation(
-            Vector::new(
-                collision.center.x + corrected.x,
-                position.y,
-                collision.center.z + corrected.y,
-            ),
-            true,
-        );
-
-        let velocity = body.linvel();
-        let inward_speed = velocity.x * normal.x + velocity.z * normal.y;
-        if inward_speed < 0.0 {
-            body.set_linvel(
-                Vector::new(
-                    velocity.x - normal.x * inward_speed,
-                    velocity.y,
-                    velocity.z - normal.y * inward_speed,
-                ),
-                true,
-            );
+    fn move_body_by(&mut self, translation: Vector) {
+        if let Some(body) = self.world.bodies.get_mut(self.player_body) {
+            let current = body.translation();
+            body.set_next_kinematic_translation(current + translation);
         }
+    }
+
+    fn respawn(&mut self) {
+        self.teleport(self.spawn_position);
+        self.locomotion.respawn();
+        self.velocity = Vec3::ZERO;
+        self.update_snapshot();
+    }
+
+    fn teleport(&mut self, position: Vec3) {
+        if let Some(body) = self.world.bodies.get_mut(self.player_body) {
+            body.set_translation(to_vector(position), true);
+            body.set_next_kinematic_translation(to_vector(position));
+        }
+    }
+
+    fn position(&self) -> Vec3 {
+        self.world
+            .bodies
+            .get(self.player_body)
+            .map(|body| to_vec3(body.translation()))
+            .unwrap_or(Vec3::ZERO)
+    }
+
+    fn ground_height(&self) -> f32 {
+        let position = self.position();
+        self.terrain.height_at(Vec2::new(position.x, position.z))
     }
 
     fn update_snapshot(&mut self) {
@@ -402,34 +390,45 @@ impl PhysicsState {
             return;
         };
         let translation = body.translation();
-        let velocity = body.linvel();
-        let position = Vec3::new(translation.x, translation.y, translation.z);
-
         let query = self.world.broad_phase.as_query_pipeline(
             self.world.narrow_phase.query_dispatcher(),
             &self.world.bodies,
             &self.world.colliders,
             QueryFilter::default().exclude_collider(self.player_collider),
         );
-        let ray = Ray::new(
-            Vector::new(translation.x, translation.y, translation.z),
-            Vector::new(0.0, -1.0, 0.0),
-        );
-        let max_ray_length = PLAYER_HALF_HEIGHT + SNAP_TO_GROUND;
+        let ray = Ray::new(translation, Vector::new(0.0, -1.0, 0.0));
+        let max_ray_length = PLAYER_HALF_HEIGHT + controller::SNAP_TO_GROUND;
         let hit = query.cast_ray(&ray, max_ray_length, true);
         let ray_length = hit.map(|(_, toi)| toi).unwrap_or(max_ray_length);
         let ground_y = translation.y - ray_length;
+        let horizontal_speed = Vec2::new(self.velocity.x, self.velocity.z).length();
 
-        self.snapshot.position = position;
-        self.snapshot.velocity = Vec3::new(velocity.x, velocity.y, velocity.z);
-        self.snapshot.heading_yaw = self.heading_yaw;
+        self.snapshot.position = to_vec3(translation);
+        self.snapshot.velocity = self.velocity;
+        self.snapshot.speed = self.locomotion.speed();
+        self.snapshot.heading_yaw = self.locomotion.heading();
         self.snapshot.ground_point = Vec3::new(translation.x, ground_y, translation.z);
         self.snapshot.ray_length = ray_length;
-        self.snapshot.grounded = hit.is_some() && ray_length <= PLAYER_HALF_HEIGHT + 0.08;
-        self.snapshot.sprinting = self.sprinting;
-        self.snapshot.backward = self.move_input.y < -0.05
-            && Vec2::new(velocity.x, velocity.z).length_squared() > 0.0025;
+        self.snapshot.grounded = self.locomotion.grounded();
+        self.snapshot.sprinting = self.keys.sprint;
+        self.snapshot.backward = self.move_input.y < -0.05 && horizontal_speed > 0.05;
     }
+}
+
+/// Reference leash and respawn (`src/main.js`, `tick`): far from the way, or
+/// well below the ground, he starts again at START.
+fn needs_respawn(position: Vec3, ground_height: f32, config: WorldConfig) -> bool {
+    let feet = position.y - PLAYER_HALF_HEIGHT;
+    config.way_distance(position.x, position.z) > LEASH_WAY_DISTANCE
+        || feet < ground_height - RESPAWN_DEPTH
+}
+
+fn to_vector(value: Vec3) -> Vector {
+    Vector::new(value.x, value.y, value.z)
+}
+
+fn to_vec3(value: Vector) -> Vec3 {
+    Vec3::new(value.x, value.y, value.z)
 }
 
 fn terrain_vertices(surface: &SurfaceRaster, config: WorldConfig) -> Vec<Vector> {
@@ -478,7 +477,7 @@ fn add_boundary_colliders(world: &mut PhysicsWorld, config: WorldConfig) {
 
     for (translation, half_extents) in walls {
         let collider = ColliderBuilder::cuboid(half_extents.x, half_extents.y, half_extents.z)
-            .translation(Vector::new(translation.x, translation.y, translation.z))
+            .translation(to_vector(translation))
             .friction(0.9)
             .restitution(0.0)
             .build();
@@ -509,54 +508,183 @@ fn terrain_indices(config: WorldConfig) -> Vec<[u32; 3]> {
 
 #[cfg(test)]
 mod tests {
-    use glam::{Vec2, Vec3};
+    use std::f32::consts::PI;
 
-    use super::{FIXED_DT, PLAYER_HALF_HEIGHT, PLAYER_RADIUS, PhysicsState};
+    use glam::{Vec2, Vec3};
+    use winit::keyboard::{KeyCode, PhysicalKey};
+
+    use super::{FIXED_DT, PLAYER_HALF_HEIGHT, PLAYER_RADIUS, PhysicsState, needs_respawn};
     use crate::engine::{
         contracts::{ColliderPacket, ObjectId, PhysicsPacket, SurfaceField},
-        world::WorldDefinition,
+        world::{WorldDefinition, config::AUTUMN_WORLD_CONFIG},
     };
 
-    #[test]
-    fn player_stays_outside_tree_collider_while_moving_forward() {
+    const TREE_RADIUS: f32 = 0.5;
+    const TREE_HALF_HEIGHT: f32 = 5.0;
+
+    /// A stage 1 world with one cylinder tree at the origin.
+    fn tree_world() -> (PhysicsState, crate::engine::contracts::SurfaceRaster) {
         let definition = WorldDefinition::autumn_stage1();
         let surface_field = SurfaceField::from_config(definition.config);
         let surface = surface_field.rasterize(definition.config.surface_resolution);
-        let tree_ground = Vec2::ZERO;
-        let tree_height = surface.height_at(tree_ground);
-        let tree_radius = 0.5;
-        let tree_half_height = 2.0;
-        let tree_center = Vec3::new(tree_ground.x, tree_height + tree_half_height, tree_ground.y);
+        let ground = surface.height_at(Vec2::ZERO);
         let physics_packet = PhysicsPacket::from_parts(
             surface.clone(),
             vec![ColliderPacket {
                 object_id: ObjectId(0),
-                center: tree_center,
-                half_height: tree_half_height,
-                radius: tree_radius,
+                center: Vec3::new(0.0, ground + 4.5, 0.0),
+                half_height: TREE_HALF_HEIGHT,
+                radius: TREE_RADIUS,
             }],
         );
-        let mut physics = PhysicsState::new(definition, &physics_packet);
-        let player_ground = Vec2::new(0.0, -3.0);
-        let player_height = surface.height_at(player_ground) + PLAYER_HALF_HEIGHT;
-        if let Some(body) = physics.world.bodies.get_mut(physics.player_body) {
-            body.set_translation(
-                rapier3d::prelude::Vector::new(player_ground.x, player_height, player_ground.y),
-                true,
-            );
-        }
+        let physics = PhysicsState::new(definition, &physics_packet);
+        (physics, surface)
+    }
+
+    /// Places the wanderer on the ground at `(x, z)`, at rest.
+    fn place(
+        physics: &mut PhysicsState,
+        surface: &crate::engine::contracts::SurfaceRaster,
+        x: f32,
+        z: f32,
+    ) {
+        let y = surface.height_at(Vec2::new(x, z)) + PLAYER_HALF_HEIGHT + 0.02;
+        physics.teleport(Vec3::new(x, y, z));
         physics.update_snapshot();
+    }
+
+    fn horizontal_distance(position: Vec3, from: Vec2) -> f32 {
+        Vec2::new(position.x, position.z).distance(from)
+    }
+
+    #[test]
+    fn player_stays_outside_tree_collider_while_moving_forward() {
+        let (mut physics, surface) = tree_world();
+        place(&mut physics, &surface, 0.0, -3.0);
+        // Camera looks along +z, so forward is +z.
+        physics.set_camera_yaw(-PI);
         physics.set_move_input(Vec2::new(0.0, 1.0));
 
-        let minimum_distance = tree_radius + PLAYER_RADIUS + 0.02;
+        let minimum_distance = TREE_RADIUS + PLAYER_RADIUS + 0.02;
         for _ in 0..240 {
             physics.step(FIXED_DT);
             let position = physics.snapshot().position;
-            let distance = Vec2::new(position.x, position.z).distance(tree_ground);
+            let distance = horizontal_distance(position, Vec2::ZERO);
             assert!(
                 distance >= minimum_distance - 0.001,
                 "player entered tree collider: distance={distance:.4}"
             );
         }
+    }
+
+    #[test]
+    fn sustained_push_into_a_trunk_never_penetrates_it() {
+        let (mut physics, surface) = tree_world();
+        place(&mut physics, &surface, 0.0, -2.0);
+        physics.set_camera_yaw(-PI);
+        physics.set_move_input(Vec2::new(0.0, 1.0));
+
+        let minimum_distance = TREE_RADIUS + PLAYER_RADIUS;
+        for _ in 0..600 {
+            physics.step(FIXED_DT);
+            let distance = horizontal_distance(physics.snapshot().position, Vec2::ZERO);
+            assert!(
+                distance >= minimum_distance - 0.02,
+                "penetrated: {distance:.4}"
+            );
+        }
+    }
+
+    #[test]
+    fn walking_into_a_trunk_at_an_angle_slides_past_it() {
+        let (mut physics, surface) = tree_world();
+        place(&mut physics, &surface, 0.6, -3.0);
+        physics.set_camera_yaw(-PI);
+        physics.set_move_input(Vec2::new(0.0, 1.0));
+
+        for _ in 0..360 {
+            physics.step(FIXED_DT);
+        }
+        let position = physics.snapshot().position;
+        assert!(
+            position.z > 1.0,
+            "did not slide past the trunk: {position:?}"
+        );
+    }
+
+    #[test]
+    fn camera_relative_forward_moves_away_from_the_camera() {
+        let (mut physics, surface) = tree_world();
+        place(&mut physics, &surface, -6.0, 6.0);
+        // The camera looks along +x, so forward is +x.
+        physics.set_camera_yaw(-PI / 2.0);
+        physics.set_key(PhysicalKey::Code(KeyCode::KeyW), true);
+
+        for _ in 0..60 {
+            physics.step(FIXED_DT);
+        }
+        // He turns toward the camera's forward during the first step, so the
+        // first second covers less ground than a straight run would.
+        let position = physics.snapshot().position;
+        assert!(
+            position.x > -6.0 + 2.0,
+            "did not move forward: {position:?}"
+        );
+        assert!(
+            (position.z - 6.0).abs() < 1.0,
+            "drifted sideways: {position:?}"
+        );
+    }
+
+    #[test]
+    fn leash_and_fall_rules_send_him_back_only_when_lost() {
+        let config = AUTUMN_WORLD_CONFIG;
+        let standing = Vec3::new(0.0, 10.0 + PLAYER_HALF_HEIGHT, 78.0);
+        assert!(!needs_respawn(standing, 10.0, config));
+
+        let far_from_the_way = Vec3::new(120.0, 10.0 + PLAYER_HALF_HEIGHT, 0.0);
+        assert!(needs_respawn(far_from_the_way, 10.0, config));
+
+        let fallen = Vec3::new(0.0, 3.0 + PLAYER_HALF_HEIGHT, 0.0);
+        assert!(
+            needs_respawn(fallen, 10.0, config),
+            "six metres below the ground"
+        );
+
+        let just_above = Vec3::new(0.0, 4.5 + PLAYER_HALF_HEIGHT, 0.0);
+        assert!(!needs_respawn(just_above, 10.0, config));
+    }
+
+    #[test]
+    fn respawn_returns_to_start_and_keeps_the_heading() {
+        let (mut physics, surface) = tree_world();
+        place(&mut physics, &surface, -6.0, 6.0);
+        physics.set_camera_yaw(0.8);
+        physics.set_key(PhysicalKey::Code(KeyCode::KeyW), true);
+        for _ in 0..120 {
+            physics.step(FIXED_DT);
+        }
+        let turned = physics.snapshot().heading_yaw;
+        assert!((turned - 0.0).abs() > 0.05, "heading did not change");
+
+        physics.respawn();
+        let snapshot = physics.snapshot();
+        assert!(
+            (snapshot.heading_yaw - turned).abs() < 1e-6,
+            "respawn reset the yaw"
+        );
+        assert_eq!(snapshot.speed, 0.0);
+    }
+
+    #[test]
+    fn reset_player_faces_the_spawn_heading() {
+        let (mut physics, _) = tree_world();
+        physics.set_camera_yaw(1.2);
+        physics.set_key(PhysicalKey::Code(KeyCode::KeyW), true);
+        for _ in 0..30 {
+            physics.step(FIXED_DT);
+        }
+        physics.reset_player();
+        assert!((physics.snapshot().heading_yaw - 0.0).abs() < 1e-6);
     }
 }

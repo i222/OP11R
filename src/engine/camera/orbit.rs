@@ -76,6 +76,19 @@ impl Camera {
         self.pitch = (self.pitch + pitch_delta).clamp(-1.35, 1.35);
     }
 
+    /// Places the eye at `eye` and aims it at `look_at`. The orbit parameters
+    /// are derived from the two points, so `position()` returns `eye` exactly.
+    pub fn look_from(&mut self, eye: Vec3, look_at: Vec3) {
+        let offset = eye - look_at;
+        let distance = offset.length().max(1e-4);
+        let direction = offset / distance;
+        self.target = look_at;
+        self.yaw = direction.x.atan2(direction.z);
+        self.pitch = direction.y.clamp(-1.0, 1.0).asin();
+        self.distance = distance;
+        self.desired_distance = distance;
+    }
+
     pub fn zoom(&mut self, amount: f32) {
         self.desired_distance = (self.desired_distance * (-amount).exp())
             .clamp(MIN_CAMERA_DISTANCE, MAX_CAMERA_DISTANCE);
@@ -86,19 +99,12 @@ impl Camera {
         self.desired_distance
     }
 
-    pub fn set_distance(&mut self, distance: f32) {
-        let distance = distance.clamp(MIN_CAMERA_DISTANCE, MAX_CAMERA_DISTANCE);
-        self.distance = distance;
-        self.desired_distance = distance;
-    }
-
-    pub fn restore_unobstructed_distance(&mut self, dt: f32) {
-        let amount = 1.0 - (-10.0 * dt.clamp(0.0, 0.25)).exp();
-        self.distance += (self.desired_distance - self.distance) * amount;
-    }
-
-    pub fn apply_obstruction(&mut self, distance: f32) {
-        self.distance = distance.clamp(MIN_CAMERA_DISTANCE, self.desired_distance);
+    /// Eases the boom toward `distance` at `rate` per second. The target stays
+    /// inside the camera limits and never goes beyond the wanted distance.
+    pub fn ease_distance(&mut self, distance: f32, rate: f32, dt: f32) {
+        let target = distance.clamp(MIN_CAMERA_DISTANCE, self.desired_distance);
+        let amount = 1.0 - (-rate * dt.clamp(0.0, 0.25)).exp();
+        self.distance += (target - self.distance) * amount;
     }
 
     pub fn uniform(
