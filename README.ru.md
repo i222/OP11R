@@ -39,6 +39,25 @@ compatibility baseline.
 Подробный план реализации: [план Stage 2](docs/plans/stage-2-world-framework-plan.md).
 Roadmap проекта: [roadmap](docs/plans/roadmap.md).
 
+### Stage 2.5 — модульная архитектура engine/world
+
+Stage 2.5 завершён как внутренний архитектурный срез:
+
+- `main.rs` стал тонким native entrypoint;
+- `src/app/` владеет lifecycle, input, update, render, UI, diagnostics и
+  orchestration capture;
+- `src/engine/` владеет reusable CPU contracts, `WorldRuntime`, LOD, camera,
+  physics, paint data и renderer adapters;
+- `src/worlds/autumn/` владеет только CPU-генерацией Autumn и возвращает
+  `WorldBuildOutput`, не создавая GPU или Rapier state;
+- synthetic world source проверяет engine runtime без Autumn content.
+
+Рефакторинг сохраняет controls, replay, physics authority, world-space dabs,
+diagnostics, screenshot capture и render order. Второй playable world и новая
+material parity в этот срез не входят.
+
+Подробный план: [Stage 2.5 engine/world modularization](docs/plans/stage-2.5-engine-world-modularization-plan.md).
+
 ## Предпросмотр
 
 ![Общий вид Autumn world на Stage 1](docs/media/screenshot-1795942477954.png)
@@ -111,8 +130,8 @@ placeholder-персонажем. Для полноценной проверки
 
 ```sh
 cargo run --release -- \
-  --body-asset /path/to/starter-man.glb \
-  --clips-asset /path/to/starter-man-clips.glb
+  --body-asset path/to/starter-man.glb \
+  --clips-asset path/to/starter-man-clips.glb
 ```
 
 Также поддерживается общий параметр `--asset <path>` для clip asset.

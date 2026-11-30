@@ -38,6 +38,25 @@ broader scene experience. It is not a promise of pixel parity.
 Detailed implementation plan: [Stage 2 plan](docs/plans/stage-2-world-framework-plan.md).
 Project roadmap: [roadmap](docs/plans/roadmap.md).
 
+### Stage 2.5 — Engine/world modularization
+
+Stage 2.5 is the completed internal architecture slice:
+
+- `main.rs` is a thin native entrypoint;
+- `src/app/` owns lifecycle, input, update, rendering, UI, diagnostics, and
+  capture composition;
+- `src/engine/` owns reusable CPU contracts, `WorldRuntime`, LOD, camera,
+  physics, paint data, and renderer adapters;
+- `src/worlds/autumn/` owns Autumn-only CPU generation and returns
+  `WorldBuildOutput` without creating GPU or Rapier state;
+- a synthetic world source validates the engine runtime without Autumn content.
+
+This refactor preserves controls, replay, physics authority, world-space dabs,
+diagnostics, screenshot capture, and render order. It does not add a second
+playable world or claim new material parity.
+
+Detailed plan: [Stage 2.5 engine/world modularization](docs/plans/stage-2.5-engine-world-modularization-plan.md).
+
 ## Preview
 
 ![Stage 1 Autumn world overview](docs/media/screenshot-1795942477954.png)
@@ -109,8 +128,8 @@ To test alternate GLB files:
 
 ```sh
 cargo run --release -- \
-  --body-asset /path/to/starter-man.glb \
-  --clips-asset /path/to/starter-man-clips.glb
+  --body-asset path/to/starter-man.glb \
+  --clips-asset path/to/starter-man-clips.glb
 ```
 
 The shorter `--asset <path>` option can be used as a clips-asset override.
@@ -148,11 +167,18 @@ effective density/FPS/shadow budgets. See the detailed
 
 ```text
 src/main.rs
-├── world/config, terrain, trees, and ground
-├── physics, movement, and camera
-├── character and GLB asset probe
-├── dab/world/terrain/shadow/finish renderers
-└── egui diagnostics and screenshot capture
+├── app/
+│   ├── lifecycle and input
+│   ├── CPU/runtime update
+│   ├── render/UI composition
+│   └── diagnostics and capture
+├── engine/
+│   ├── contracts and packets
+│   ├── runtime/LOD/rings
+│   ├── camera/physics/paint
+│   └── GPU renderer adapters
+└── worlds/autumn/
+    └── CPU-only Autumn generation
 
 shaders/
 └── WGSL passes for dabs, terrain, sky, shadows, grid, and finish
@@ -178,7 +204,7 @@ See the [technical documentation](docs/technical/README.md) for more detail.
 - `artifacts/` — local timestamped screenshots and runtime reports;
 - `tmp/` — local temporary data.
 
-## Stage 1 limitations
+## Current limitations
 
 - only one Autumn slice is currently supported;
 - the application targets native desktop, not the web;

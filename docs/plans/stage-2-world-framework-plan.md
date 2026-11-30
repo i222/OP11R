@@ -105,17 +105,17 @@ Reference остаётся read-only источником поведения и 
 - [main.rs](../../src/main.rs) напрямую собирает
   terrain, отдельные dab generators, physics и renderers внутри `State::new`,
   а в `State::render` обновляет их разрозненно.
-- [terrain.rs](../../src/terrain.rs) знает только
+- [terrain.rs](../../src/engine/contracts/surface.rs) знает только
   height и normal. Path/material classification отдельно повторяется в
   генераторах.
-- [world_slice.rs](../../src/world_slice.rs) и
-  [tree.rs](../../src/tree.rs) описывают текущие
+- [world_slice.rs](../../src/worlds/autumn/tree.rs) и
+  [tree.rs](../../src/worlds/autumn/tree.rs) описывают текущие
   объекты, но не имеют общей object identity, tier или LOD policy.
-- [dab.rs](../../src/dab.rs) использует один
+- [dab.rs](../../src/engine/paint/dab.rs) использует один
   статический batch и глобальный `MAX_DABS`; переполнение ограничивается
   молча.
-- [ground.rs](../../src/ground.rs) и
-  [ground_renderer.rs](../../src/ground_renderer.rs)
+- [ground.rs](../../src/engine/runtime/ground_ring.rs) и
+  [ground_renderer.rs](../../src/engine/render/dabs.rs)
   содержат debug ring lines, а не reference ground-ring instances.
 - [dab.wgsl](../../shaders/dab.wgsl) поддерживает
   упрощённую ориентацию карточки; в reference различаются camera-facing и
@@ -244,12 +244,12 @@ camera collision и shadow casters получают координаты из н
 ### Implementation log
 
 - Первый contracts-slice добавил
-  [world.rs](../../src/world.rs) и
-  [world_seed.rs](../../src/world_seed.rs),
+  [world.rs](../../src/engine/world/definition.rs) и
+  [world_seed.rs](../../src/engine/world/seed.rs),
   подключил definition/seed/frame к
   [main.rs](../../src/main.rs), а world config
-  передаётся в [terrain.rs](../../src/terrain.rs) и
-  [physics.rs](../../src/physics.rs).
+  передаётся в [terrain.rs](../../src/engine/contracts/surface.rs) и
+  [physics.rs](../../src/engine/physics/rapier.rs).
 - Существующие Stage 1 controls, replay, renderer и capture не заменялись.
 - `WorldSeed::stream` подключён к terrain dab batch; остальные content
   generators пока используют legacy hash helpers до отдельной миграции.
@@ -257,14 +257,14 @@ camera collision и shadow casters получают координаты из н
   undergrowth/tree-floor placement helpers используют его без изменения
   текущей 32-bit формулы.
 - `GenerationContext` добавлен в
-  [world_seed.rs](../../src/world_seed.rs) и
+  [world_seed.rs](../../src/engine/world/seed.rs) и
   создаётся из `WorldDefinition`; terrain `DabBatch` получает его stream.
   Generation version `1` использует совместимый derivation, а следующие
   версии получают отдельный seed namespace.
 - WorldLayout slice добавил
-  [world_layout.rs](../../src/world_layout.rs):
+  [world_layout.rs](../../src/engine/contracts/layout.rs):
   tree metadata и `TreeLayout` строятся один раз, после чего передаются в
-  [world_slice.rs](../../src/world_slice.rs),
+  [world_slice.rs](../../src/worlds/autumn/tree.rs),
   `tree_dabs`, tree-dependent floor/foliage/flower/undergrowth dabs и
   `physics`. Визуальные параметры Stage 1 не менялись; прямой
   `tree::base_positions` путь удалён.
@@ -279,7 +279,7 @@ camera collision и shadow casters получают координаты из н
   floor-dab budgets: authored baseline не меняется, а тысячи procedural
   trees не получают полный Stage 1 floor batch.
 - Следующий packet slice добавил
-  [world_packets.rs](../../src/world_packets.rs):
+  [world_packets.rs](../../src/engine/contracts/packets.rs):
   `WorldRenderPacket` владеет tree geometry, object metadata и all static dab
   layers, а `PhysicsPacket` владеет terrain snapshot и tree collider
   descriptors. `WorldRenderer` и `PhysicsState` получают эти данные через
@@ -313,7 +313,7 @@ camera collision и shadow casters получают координаты из н
   за отведённое время; полноценный интерактивный Metal screenshot baseline
   остаётся ручным checkpoint на целевой macOS/GPU.
 - Render-contract slice добавил
-  [render_frame.rs](../../src/render_frame.rs):
+  [render_frame.rs](../../src/engine/paint/render_frame.rs):
   deterministic time/dt/wind/sun/bounds/surface metadata uniform. Camera
   position/right/up и frame uniform передаются через один camera buffer;
   terrain читает shared sun, а dab shader поддерживает camera-facing mode
@@ -335,7 +335,7 @@ camera collision и shadow casters получают координаты из н
   Stage 1 static floor остаётся как compatibility layer, поэтому этот
   adapter не удаляет старое покрытие.
 - Dynamic presentation slice добавил
-  [dynamic_dabs.rs](../../src/dynamic_dabs.rs):
+  [dynamic_dabs.rs](../../src/engine/paint/dynamic_dabs.rs):
   deterministic camera-following falling leaves, bounded CPU kick particles
   от sprinting feet и отдельный dynamic upload buffer. Leaf/grass/tree dabs
   получают time-driven wind response в [dab.wgsl](../../shaders/dab.wgsl).
@@ -360,7 +360,7 @@ camera collision и shadow casters получают координаты из н
   сохраняет layer identity для shader palette/scale. Static near coverage
   намеренно не удалялась до screenshot/performance сравнения.
 - Generic representation LOD slice добавил
-  [representation_lod.rs](../../src/representation_lod.rs):
+  [representation_lod.rs](../../src/engine/runtime/representation_lod.rs):
   policy normalization, continuous Near/Middle/Far weights, far visibility
   fade, hysteresis и stable object anchors. `WorldRuntime` обновляет frame
   без изменения layout/physics authority, а `WorldRenderPacket` и
@@ -408,7 +408,7 @@ camera collision и shadow casters получают координаты из н
   `24.0`, чтобы follow/orbit zoom не показывал внешний край Stage 1 terrain
   как часть мира. Это временный compatibility guard до endless terrain ring.
 - `SurfaceField` получил
-  [SurfaceRaster](../../src/surface_field.rs):
+  [SurfaceRaster](../../src/engine/contracts/surface.rs):
   height map, RGBA classification map (`path`, `openness/clearing`, `moss`,
   reserved) и CPU bilinear `sample`/`normal` API. Raster создаётся из
   текущего analytic Stage 1 source и хранится в runtime diagnostics.
@@ -440,15 +440,17 @@ camera collision и shadow casters получают координаты из н
 
 Предлагаемые новые focused-модули:
 
-- `src/world.rs` — scene identity, definitions, build/runtime-facing types;
-- `src/world_seed.rs` — deterministic seed API;
-- `src/world_layout.rs` — object/cell descriptors и registry;
-- `src/ring_lod.rs` — generic `CellId`/`RingSet` policy and representatives;
-- `src/world_runtime.rs` — CPU world build/update orchestration;
+- `src/engine/world/definition.rs` — scene identity, definitions, and
+  build/runtime-facing types;
+- `src/engine/world/seed.rs` — deterministic seed API;
+- `src/engine/contracts/layout.rs` — object/cell descriptors and registry;
+- `src/engine/runtime/ring_lod.rs` — generic `CellId`/`RingSet` policy and
+  representatives;
+- `src/engine/runtime/world_runtime.rs` — CPU world build/update orchestration;
 - `src/land_field.rs` — если `terrain.rs` станет слишком узким для surface
   data и classification.
 
-Изменить [world_config.rs](../../src/world_config.rs):
+Изменить [world_config.rs](../../src/engine/world/config.rs):
 
 1. Ввести `SceneId`/`WorldId` с `Autumn` и `Aurora`; default пока `Autumn`.
 2. Ввести `WorldDefinition` с bounds, spawn, generation version, seed,
@@ -465,7 +467,7 @@ camera collision и shadow casters получают координаты из н
 
 ### Шаг 2. Собрать deterministic generation context
 
-В [world_seed.rs](../../src/world_seed.rs) сделать
+В [world_seed.rs](../../src/engine/world/seed.rs) сделать
 единый API по смыслу reference source `src/world/noise.js`:
 
 1. root seed и `generation_version`;
@@ -475,9 +477,9 @@ camera collision и shadow casters получают координаты из н
 4. hash sampling без shared mutable RNG и без зависимости от порядка обхода;
 5. явное правило, что время кадра не участвует в static world generation.
 
-Все локальные hash helpers в [dab_layout.rs](../../src/dab_layout.rs),
-[tree_dabs.rs](../../src/tree_dabs.rs),
-[foliage_dabs.rs](../../src/foliage_dabs.rs) и
+Все локальные hash helpers в [dab_layout.rs](../../src/engine/paint/dab_layout.rs),
+[tree_dabs.rs](../../src/worlds/autumn/tree_dabs.rs),
+[foliage_dabs.rs](../../src/worlds/autumn/foliage_dabs.rs) и
 остальных генераторах должны перейти на этот context. Seed `42` сохранить как
 совместимый preset Stage 1.
 
@@ -486,7 +488,7 @@ generation version даёт одинаковые числовые samples, IDs �
 
 ### Шаг 3. Выделить SurfaceField/LandField
 
-Расширить [terrain.rs](../../src/terrain.rs) либо
+Расширить [terrain.rs](../../src/engine/contracts/surface.rs) либо
 создать [land_field.rs](../../src/land_field.rs):
 
 Текущий status: CPU `SurfaceField`, `SurfaceRaster` boundary,
@@ -516,9 +518,9 @@ physics height и GPU-uploaded sample происходят из одной мо�
 
 ### Шаг 4. Создать WorldLayout и object registry
 
-Добавить [world_layout.rs](../../src/world_layout.rs)
-и перестроить [world_slice.rs](../../src/world_slice.rs),
-[tree.rs](../../src/tree.rs) и `*_dabs.rs` вокруг
+Добавить [world_layout.rs](../../src/engine/contracts/layout.rs)
+и перестроить [world_slice.rs](../../src/worlds/autumn/tree.rs),
+[tree.rs](../../src/worlds/autumn/tree.rs) и `*_dabs.rs` вокруг
 общих descriptors:
 
 Текущий status: Stage 1 compatibility slice выполнен для трёх authored
@@ -547,9 +549,9 @@ adapters через stable object ranges. Отдельные near/middle/far mes
 5. physics adapter создаёт `PhysicsPacket`.
 
 Это убирает повторное вычисление tree bases/path gaps в
-[foliage_dabs.rs](../../src/foliage_dabs.rs),
-[undergrowth_dabs.rs](../../src/undergrowth_dabs.rs)
-и [tree_floor_dabs.rs](../../src/tree_floor_dabs.rs).
+[foliage_dabs.rs](../../src/worlds/autumn/foliage_dabs.rs),
+[undergrowth_dabs.rs](../../src/worlds/autumn/undergrowth_dabs.rs)
+и [tree_floor_dabs.rs](../../src/worlds/autumn/tree_floor_dabs.rs).
 
 Критерий шага: текущие три дерева проходят через registry, но визуальное
 содержимое и screenshot Stage 1 не меняются.
@@ -614,7 +616,7 @@ representatives, camera-boundary update, growth/lod values и diagnostics
 `RingCellGpu`/`stage-17-ring-dab-pipeline` генерируют brush expansion на GPU;
 полная генерация topology и замена старого static floor пока не выполнены.
 
-Заменить debug-only смысл [ground.rs](../../src/ground.rs)
+Заменить debug-only смысл [ground.rs](../../src/engine/runtime/ground_ring.rs)
 на reusable `CellId`/`RingSet` boundary по контракту
 reference source `src/oilpaint/ground.js`:
 
@@ -625,12 +627,12 @@ reference source `src/oilpaint/ground.js`:
 5. стабильный world anchor при пересечении cell boundaries;
 6. отдельные policies для carpet, undergrowth и будущих snow/rock layers.
 
-[ground_renderer.rs](../../src/ground_renderer.rs)
+[ground_renderer.rs](../../src/engine/render/dabs.rs)
 должен стать renderer generic ring instances. Если debug grid нужен для
 диагностики, вынести его в явно названный debug module и не смешивать с
 production ground layer.
 
-Одновременно в [dab.rs](../../src/dab.rs) убрать
+Одновременно в [dab.rs](../../src/engine/paint/dab.rs) убрать
 единственный глобальный capacity limit: batches должны владеть capacity
 по layer, расширяться или разбиваться на GPU buffers. Этот sub-slice
 реализован через layer counts, explicit append report и фактический GPU
@@ -648,7 +650,7 @@ camera-facing geometry branch, minimum screen-space sizing, separate ring/
 character upload paths и WGSL ring expansion подключены; полный min/max
 screen-space sizing и dynamic effects остаются впереди.
 
-В [dab.rs](../../src/dab.rs) и
+В [dab.rs](../../src/engine/paint/dab.rs) и
 [dab.wgsl](../../shaders/dab.wgsl) заложить
 data model reference `Dab`:
 
@@ -665,10 +667,10 @@ data model reference `Dab`:
 подключены отдельным material slice; полная palette/haze/light parity не
 должна смешиваться с дальнейшей миграцией world data.
 
-В [dab_renderer.rs](../../src/dab_renderer.rs),
-[terrain_renderer.rs](../../src/terrain_renderer.rs),
-[world_renderer.rs](../../src/world_renderer.rs) и
-[shadow_renderer.rs](../../src/shadow_renderer.rs)
+В [dab_renderer.rs](../../src/engine/render/dabs.rs),
+[terrain_renderer.rs](../../src/engine/render/terrain.rs),
+[world_renderer.rs](../../src/engine/render/world.rs) и
+[shadow_renderer.rs](../../src/engine/render/shadow.rs)
 зафиксировать общий render order:
 
 ```text
@@ -691,7 +693,7 @@ frame/ring origin. `main.rs` больше не генерирует static world
 напрямую. GPU renderer lifecycle, fixed physics update и UI/capture shell
 пока остаются в `State`.
 
-Добавить [world_runtime.rs](../../src/world_runtime.rs).
+Добавить [world_runtime.rs](../../src/engine/runtime/world_runtime.rs).
 [main.rs](../../src/main.rs) должен остаться
 владельцем `winit` event loop, окна, input routing, UI и capture, а не
 генерации каждого world layer.
@@ -707,14 +709,14 @@ frame/ring origin. `main.rs` больше не генерирует static world
 4. `WorldRuntime::diagnostics()` возвращает scene id, seed, generation
    version, field resolution, layer counts, LOD origin и truncation status.
 
-[physics.rs](../../src/physics.rs) должен принимать
+[physics.rs](../../src/engine/physics/rapier.rs) должен принимать
 `PhysicsPacket`/world snapshot, а не заново искать terrain и tree layout.
 Сохранить fixed `1/60`, authoritative player snapshot и deterministic replay.
 Collider policy сразу сделать tier-aware: near colliders обязательны,
 distant geometry может быть visual-only.
 
-Подключить [camera_follow.rs](../../src/camera_follow.rs)
-и [camera_collision.rs](../../src/camera_collision.rs)
+Подключить [camera_follow.rs](../../src/engine/camera/camera_follow.rs)
+и [camera_collision.rs](../../src/engine/physics/camera_collision.rs)
 к world bounds и collider query, сохранив `K`, orbit и zoom. Camera boom
 теперь сокращается перед near tree colliders и плавно возвращается к
 запрошенной дистанции; physics остаётся authoritative.

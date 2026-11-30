@@ -1,79 +1,63 @@
-# Техническая документация
+# Technical documentation
 
-Документы в этом разделе описывают текущую native Rust-реализацию, а не
-исходную browser-архитектуру Oil Paint.
+This section describes the current native Rust implementation. It does not
+describe the original browser project as if it were part of this repository.
 
-## Документы
+## Documents
 
-- [Architecture](architecture.md) — жизненный цикл приложения, границы
-  модулей и поток данных;
-- [Rendering and engine](rendering-and-engine.md) — `wgpu` resources, render
-  passes, dabs, terrain, shadows и finish;
-- [Component inventory](component-inventory.md) — карта Rust-модулей и
-  shader-файлов;
-- [Assets and provenance](assets-and-inputs.md) — GLB, Git LFS и лицензии;
-- [Build and validation](build-and-validation.md) — команды, диагностика и
-  ручная проверка.
-- [Stage 2 world framework plan](../plans/stage-2-world-framework-plan.md) — границы,
-  контракты, пошаговая реализация и последующие Autumn/Aurora content
-  milestones.
+- [Architecture](architecture.md) — lifecycle, ownership boundaries, and data flow;
+- [Rendering and engine](rendering-and-engine.md) — `wgpu` resources, passes,
+  dabs, terrain, shadows, and finish;
+- [Component inventory](component-inventory.md) — current Rust modules and shaders;
+- [Assets and provenance](assets-and-inputs.md) — GLB files, Git LFS, and licenses;
+- [Build and validation](build-and-validation.md) — quality gates and native smoke checks.
 
-## Текущий технический baseline
+The implementation plan for the completed Stage 2.5 slice is
+[Stage 2.5 engine/world modularization](../plans/stage-2.5-engine-world-modularization-plan.md).
+The broader project map is the [roadmap](../plans/roadmap.md).
 
-- Rust edition 2024;
-- native desktop window через `winit`;
-- GPU abstraction и Metal backend через `wgpu`;
-- CPU math через `glam`;
-- physics через `rapier3d`;
-- GLB parsing и skinning bridge через `gltf`;
-- runtime diagnostics через `egui`.
+## Current baseline
 
-Cargo package находится в корне репозитория. Все команды запускаются из корня.
+- Rust edition 2024 in the root Cargo package;
+- native `winit` window and `wgpu` Metal surface;
+- CPU math through `glam`;
+- Rapier physics and deterministic input replay;
+- GLB probing, CPU character adaptation, and placeholder fallback;
+- egui runtime diagnostics and PNG/runtime-report capture.
 
-## Visual checkpoint
+## Stage 2.5 result
 
-![Stage 1 Autumn world overview](../media/screenshot-1795942477954.png)
+Stage 2.5 is an internal modularization slice. `main.rs` is a thin entrypoint;
+`src/app/` owns lifecycle, input, update, render composition, UI, and
+diagnostics; `src/engine/` owns reusable CPU contracts, runtime services,
+paint data, camera/physics services, and GPU adapters; and
+`src/worlds/autumn/` owns Autumn-only CPU generation.
 
-*Stage 1 overview: terrain, path, tree layout, painterly ground coverage, and
-the runtime diagnostics panel.*
+World builders return CPU-owned `WorldBuildOutput` packets. They do not create
+`wgpu` resources or Rapier state. `WorldRuntime` consumes a `WorldSource`, and
+the synthetic source test exercises the same runtime path without Autumn
+content. Supporting modules are placed under `app/`, `engine/`, or
+`worlds/`; the source root contains only the binary entrypoint.
 
-![Stage 1 character and path detail](../media/screenshot-1795942521841.png)
+Stage 2.5 does not claim new material parity or a second playable world. Those
+remain later content and visual-parity work.
 
-*Stage 1 detail: the character bridge on the painterly path with the current
-interactive controls visible.*
+## Visual checkpoints
 
-## Этапы и границы
+![Stage 1 Autumn overview](../media/screenshot-1795942477954.png)
 
-Stage 1 остаётся regression compatibility baseline, а активный
-visual/runtime slice находится в Stage 2: один Autumn world slice с terrain,
-path, painterly dabs, shadows, finish pass, physics, камерой и character
-bridge. В Stage 2 уже добавлены world contracts,
-versioned deterministic seed context, `SurfaceField` adapter,
-`SurfaceRaster`/`WorldLayout`/`WorldRuntime`, generic `CellId`/`RingSet`,
-`representation_lod` policy/frame и render/physics packet slices with
-raster-backed terrain and packet-owned static dab layers. Representation
-visibility is now connected to batched geometry/dab/shadow adapters, GPU ring
-brush expansion is connected; Stage 2 also has
-reference-like path/noise profiles, chunked dense raster progress stages,
-time-driven foliage, camera-following leaves, kick particles and character
-glaze. Ring topology, combined carpet/undergrowth upload, static-floor
-near replacement, haze-derived representation cull, painted horizon
-underpainting and normal-aware bark shading are connected. Separate mesh
-payloads/GPU culling and final native screenshot acceptance remain explicit
-follow-ups.
+*Stage 1 regression checkpoint: terrain, path, tree layout, painterly ground
+coverage, and runtime diagnostics.*
 
-Stage 2 — будущая попытка воспроизвести полную визуальную выразительность
-оригинального Oil Paint. Browser target, production packaging и обещание pixel
-parity не входят в Stage 1. Согласованный план общего world framework и
-последующих content milestones находится в
-[Stage 2 world framework plan](../plans/stage-2-world-framework-plan.md).
-Верхнеуровневая карта этапов: [roadmap](../plans/roadmap.md).
+![Stage 1 character and path](../media/screenshot-1795942521841.png)
 
-Активная Autumn definition уже использует reference-scale terrain field
-`256/1025` и seeded tree population по reference forest corridor с
-near/middle/far tiers, hero oak и entrance gates. Stage 1 authored population
-и его baseline остаются отдельным `autumn_stage1()` compatibility slice;
-Stage 2 finite leaf/grass/flower underpainting использует
-`content_extent=150`; полная camera-driven floor density остаётся следующим
-density milestone only for further static-coverage reduction; the current
-Stage 2 ring replacement contract is already active.
+*Stage 1 character bridge and painterly path checkpoint.*
+
+![Stage 2 setup](../media/Screenshot%202026-11-30%20at%2019.01.17.png)
+
+*Stage 2 setup dialog with world, resolution, quality, and performance budgets.*
+
+![Stage 2 Autumn forest](../media/screenshot-1796061957549.png)
+
+*Stage 2 reference-scale forest checkpoint with near/middle/far tree detail,
+painted ground coverage, haze, and runtime diagnostics.*

@@ -55,7 +55,8 @@ safe haze-derived far cull, painted horizon underpainting и bark lighting
 
 ### 3.1. Дальняя плоскость камеры — 100 м (главная причина)
 
-До текущего исправления `src/camera.rs` содержал `near: 0.1`, `far: 100.0`.
+До текущего исправления `src/engine/camera/orbit.rs` содержал `near: 0.1`,
+`far: 100.0`.
 Terrain Stage 2 — `±256 м`, content extent — `±150 м`. Всё, что дальше
 100 м по глубине вида, обрезал GPU. Отсюда:
 
