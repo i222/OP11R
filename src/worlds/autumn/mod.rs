@@ -85,7 +85,9 @@ impl WorldSource for AutumnWorldBuilder {
                     tier,
                     render_layers: RenderLayerMask::for_tier(tier),
                     visibility: VisibilityRange::for_tier(tier),
-                    collider: if tier == WorldTier::Near {
+                    collider: if instance.ground.x.abs() <= definition.config.physics_extent
+                        && instance.ground.y.abs() <= definition.config.physics_extent
+                    {
                         ColliderKind::Capsule
                     } else {
                         ColliderKind::None
@@ -190,5 +192,37 @@ fn tree_source_class(source: tree::TreeSource) -> u32 {
         tree::TreeSource::Stage1Authored => 0,
         tree::TreeSource::ForestPopulation => 1,
         tree::TreeSource::Landmark => 2,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AutumnWorldBuilder, WorldSource};
+    use crate::engine::contracts::ColliderKind;
+    use crate::engine::world::WorldDefinition;
+
+    #[test]
+    fn stage2_assigns_tree_colliders_inside_playable_bounds() {
+        let definition = WorldDefinition::autumn_stage2();
+        let mut progress = |_, _| {};
+        let output = AutumnWorldBuilder.build(definition, &mut progress);
+        let extent = definition.config.physics_extent;
+        let playable_trees = output
+            .layout
+            .objects()
+            .iter()
+            .filter(|object| object.ground.x.abs() <= extent && object.ground.y.abs() <= extent)
+            .count();
+
+        assert!(playable_trees > 3);
+        assert_eq!(output.physics_packet.tree_colliders().len(), playable_trees);
+        assert!(
+            output
+                .layout
+                .objects()
+                .iter()
+                .any(|object| object.tier != super::WorldTier::Near
+                    && object.collider == ColliderKind::Capsule)
+        );
     }
 }

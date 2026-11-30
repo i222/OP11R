@@ -275,7 +275,8 @@ camera collision и shadow casters получают координаты из н
   получают стабильные descriptors; Stage 1 definition по-прежнему возвращает
   ровно три authored instances. `WorldTier` выбирается из forest corridor,
   middle/far geometry и dab counts сокращены явно, а colliders проходят в
-  `PhysicsPacket` только для near tier. `TreeSource` также задаёт отдельные
+  `PhysicsPacket` для всех деревьев внутри playable bounds. `TreeSource` также
+  задаёт отдельные
   floor-dab budgets: authored baseline не меняется, а тысячи procedural
   trees не получают полный Stage 1 floor batch.
 - Следующий packet slice добавил
@@ -712,13 +713,14 @@ frame/ring origin. `main.rs` больше не генерирует static world
 [physics.rs](../../src/engine/physics/rapier.rs) должен принимать
 `PhysicsPacket`/world snapshot, а не заново искать terrain и tree layout.
 Сохранить fixed `1/60`, authoritative player snapshot и deterministic replay.
-Collider policy сразу сделать tier-aware: near colliders обязательны,
-distant geometry может быть visual-only.
+Collider policy должна отделять доступную игровую область от render-only
+границ: все деревья внутри playable bounds получают colliders, а деревья за
+границей могут оставаться visual-only независимо от LOD tier.
 
 Подключить [camera_follow.rs](../../src/engine/camera/camera_follow.rs)
 и [camera_collision.rs](../../src/engine/physics/camera_collision.rs)
 к world bounds и collider query, сохранив `K`, orbit и zoom. Camera boom
-теперь сокращается перед near tree colliders и плавно возвращается к
+теперь сокращается перед playable tree colliders и плавно возвращается к
 запрошенной дистанции; physics остаётся authoritative.
 
 ### Шаг 8. Lifecycle, diagnostics и документация

@@ -506,3 +506,57 @@ fn terrain_indices(config: WorldConfig) -> Vec<[u32; 3]> {
 
     indices
 }
+
+#[cfg(test)]
+mod tests {
+    use glam::{Vec2, Vec3};
+
+    use super::{FIXED_DT, PLAYER_HALF_HEIGHT, PLAYER_RADIUS, PhysicsState};
+    use crate::engine::{
+        contracts::{ColliderPacket, ObjectId, PhysicsPacket, SurfaceField},
+        world::WorldDefinition,
+    };
+
+    #[test]
+    fn player_stays_outside_tree_collider_while_moving_forward() {
+        let definition = WorldDefinition::autumn_stage1();
+        let surface_field = SurfaceField::from_config(definition.config);
+        let surface = surface_field.rasterize(definition.config.surface_resolution);
+        let tree_ground = Vec2::ZERO;
+        let tree_height = surface.height_at(tree_ground);
+        let tree_radius = 0.5;
+        let tree_half_height = 2.0;
+        let tree_center = Vec3::new(tree_ground.x, tree_height + tree_half_height, tree_ground.y);
+        let physics_packet = PhysicsPacket::from_parts(
+            surface.clone(),
+            vec![ColliderPacket {
+                object_id: ObjectId(0),
+                center: tree_center,
+                half_height: tree_half_height,
+                radius: tree_radius,
+            }],
+        );
+        let mut physics = PhysicsState::new(definition, &physics_packet);
+        let player_ground = Vec2::new(0.0, -3.0);
+        let player_height = surface.height_at(player_ground) + PLAYER_HALF_HEIGHT;
+        if let Some(body) = physics.world.bodies.get_mut(physics.player_body) {
+            body.set_translation(
+                rapier3d::prelude::Vector::new(player_ground.x, player_height, player_ground.y),
+                true,
+            );
+        }
+        physics.update_snapshot();
+        physics.set_move_input(Vec2::new(0.0, 1.0));
+
+        let minimum_distance = tree_radius + PLAYER_RADIUS + 0.02;
+        for _ in 0..240 {
+            physics.step(FIXED_DT);
+            let position = physics.snapshot().position;
+            let distance = Vec2::new(position.x, position.z).distance(tree_ground);
+            assert!(
+                distance >= minimum_distance - 0.001,
+                "player entered tree collider: distance={distance:.4}"
+            );
+        }
+    }
+}
