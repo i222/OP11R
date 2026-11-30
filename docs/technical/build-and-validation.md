@@ -22,8 +22,12 @@ cargo test
 cargo build --release
 ```
 
-`cargo test` сейчас служит smoke-проверкой Cargo target; отдельный набор
-автоматических тестов для renderer пока не добавлен.
+`cargo test` проверяет Cargo target и включает deterministic tests для Stage 2
+world contracts/seed API, raster sampling, packet ownership, ring
+representatives, object-owned geometry/dab ranges, representation thresholds
+и dab capacity accounting. Отдельный набор автоматических GPU renderer tests
+пока не добавлен; shader validation и Low/Balanced screenshot checkpoint
+требуют native Metal run.
 
 Полезно также проверить lockfile и дерево зависимостей:
 
@@ -41,6 +45,29 @@ cargo run --release -- --clear warm
 Проверяемые clear presets: `warm`, `cool`, `dark`. Body/clips можно заменить
 через `--body-asset`, `--clips-asset` или `--asset`.
 
+На старой GPU сначала используйте безопасный preset:
+
+```sh
+cargo run --release -- --quality low --resolution 800x500
+```
+
+Для интерактивного выбора до построения мира:
+
+```sh
+cargo run --release -- --setup
+```
+
+Без явных performance-параметров приложение открывает этот графический диалог
+с безопасными значениями `Autumn test`, `800x500` и `Low`; мир строится только
+после нажатия `Start world`. `--no-setup` пропускает диалог и принимает эти
+значения. Доступны `--quality low|balanced|high` или `--preset ...`,
+`--resolution 800x500`, `960x640` или `1280x800`, а также `--world autumn`.
+Индивидуальные CLI-параметры: `--terrain-cells`, `--content-extent`,
+`--dab-density`, `--forest-density`, `--leaves`, `--particles`, `--max-fps`,
+`--frame-latency` и `--shadows on|off`. `Low` уменьшает generated/uploaded
+dab/forest/effect counts, отключает shadows и ограничивает presentation до
+30 FPS; это не только масштабирование viewport.
+
 ## Ручной smoke-check
 
 После открытия окна нужно проверить:
@@ -50,6 +77,11 @@ cargo run --release -- --clear warm
 - orbit, zoom, movement, turn, sprint и follow camera работают;
 - physics не позволяет персонажу провалиться под terrain или пройти через
   tree colliders;
+- follow/free camera не входит в near tree colliders: boom сокращается перед
+  препятствием и восстанавливает zoom distance после выхода;
+- при движении листвы wind response остаётся плавным, falling leaves
+  следуют за камерой, а sprint создаёт и затухает kick particles;
+- character shadow glaze виден на ground dabs и не отключает tree shadows;
 - `P` запускает replay и возвращает `replay=done`;
 - `F`, `D`, `L`, `B` и debug channels меняют ожидаемый режим;
 - resize не ломает surface, camera или finish pass;
@@ -78,7 +110,13 @@ git lfs pull
 ## Runtime diagnostics и captures
 
 Runtime panel показывает backend, GPU, viewport, FPS, camera, player physics,
-replay, asset reports, finish/shadow mode и character state.
+replay, render/playable/content extents, surface map resolution/texel counts,
+render/physics packet coverage, forest object counts by near/middle/far tier,
+representation LOD revision/band counts/visible count, ring origin/levels/cell count, per-layer dab
+counts, startup world/resolution/quality, quality density/FPS/shadow budgets,
+asset reports,
+static/dynamic dab counts, shared render-frame metadata, finish/shadow mode и
+character state.
 
 - PNG от ручного screenshot сохраняется в `artifacts/screenshot-<timestamp>.png`;
 - runtime report сохраняется рядом как

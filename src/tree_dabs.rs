@@ -1,9 +1,10 @@
 use glam::{Vec2, Vec3};
 
 use crate::{
-    dab::Dab,
-    terrain::Terrain,
-    tree::{BranchPath, LeafCluster, layouts},
+    dab::{Dab, DabDynamics, DabLodProfile, DabSemantics},
+    tree::{BranchPath, LeafCluster},
+    world_config::scaled_budget,
+    world_layout::{ObjectId, WorldLayout, WorldTier},
 };
 
 const BARK_PALETTE: [Vec3; 4] = [
@@ -22,24 +23,86 @@ const LEAF_PALETTE: [Vec3; 6] = [
     Vec3::new(0.62, 0.255, 0.035),
 ];
 
-pub fn generate(terrain: &Terrain) -> Vec<Dab> {
-    let layouts = layouts(terrain);
-    let mut dabs = Vec::with_capacity(4_050);
-
-    for layout in layouts {
-        for (branch_index, branch) in layout.branches.iter().enumerate() {
-            append_bark_dabs(&mut dabs, branch, branch_index);
-        }
-        for cluster in layout.clusters {
-            append_leaf_dabs(&mut dabs, &cluster);
-        }
-    }
-
-    dabs
+const fn bark_semantics() -> DabSemantics {
+    DabSemantics::camera_facing().with_screen_bounds(Vec2::new(3.0, 10.0), Vec2::new(120.0, 500.0))
 }
 
-fn append_bark_dabs(dabs: &mut Vec<Dab>, branch: &BranchPath, branch_index: usize) {
-    let count = if branch_index == 0 { 92 } else { 20 };
+const fn leaf_semantics(profile: DabLodProfile) -> DabSemantics {
+    DabSemantics::camera_facing()
+        .with_screen_bounds(Vec2::new(5.0, 8.0), Vec2::new(64.0, 100.0))
+        .with_lod_profile(profile)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TreeDabRange {
+    pub object_id: ObjectId,
+    pub start: usize,
+    pub count: usize,
+}
+
+#[allow(dead_code)]
+pub fn generate(world_layout: &WorldLayout, density: f32) -> Vec<Dab> {
+    generate_with_ranges(world_layout, density).0
+}
+
+pub fn generate_with_ranges(
+    world_layout: &WorldLayout,
+    density: f32,
+) -> (Vec<Dab>, Vec<TreeDabRange>) {
+    let mut dabs = Vec::with_capacity(scaled_budget(4_050, density));
+    let mut ranges = Vec::with_capacity(world_layout.objects().len());
+
+    for (object, layout) in world_layout
+        .objects()
+        .iter()
+        .zip(world_layout.tree_layouts())
+    {
+        let start = dabs.len();
+        for (branch_index, branch) in layout.branches.iter().enumerate() {
+            append_bark_dabs(&mut dabs, branch, branch_index, object.tier, density);
+        }
+        for cluster in &layout.clusters {
+            append_leaf_dabs(&mut dabs, cluster, object.tier, density);
+        }
+        ranges.push(TreeDabRange {
+            object_id: object.id,
+            start,
+            count: dabs.len() - start,
+        });
+    }
+
+    (dabs, ranges)
+}
+
+fn append_bark_dabs(
+    dabs: &mut Vec<Dab>,
+    branch: &BranchPath,
+    branch_index: usize,
+    tier: WorldTier,
+    density: f32,
+) {
+    let base_count = match tier {
+        WorldTier::Near => {
+            if branch_index == 0 {
+                92
+            } else {
+                20
+            }
+        }
+        WorldTier::Middle => {
+            if branch_index == 0 {
+                36
+            } else {
+                6
+            }
+        }
+        WorldTier::Far => 0,
+    };
+    let count = if base_count == 0 {
+        0
+    } else {
+        scaled_budget(base_count, density)
+    };
 
     for index in 0..count {
         let t = (index as f32 + 0.5) / count as f32;
@@ -68,12 +131,19 @@ fn append_bark_dabs(dabs: &mut Vec<Dab>, branch: &BranchPath, branch_index: usiz
             brush_cell: ((index + branch_index * 2) % 8) as f32,
             normal,
             height: 0.035,
+            semantics: bark_semantics(),
+            dynamics: DabDynamics::stationary(),
         });
     }
 }
 
-fn append_leaf_dabs(dabs: &mut Vec<Dab>, cluster: &LeafCluster) {
-    let count = ((48.0 * cluster.foliage_density).round() as usize).clamp(42, 56);
+fn append_leaf_dabs(dabs: &mut Vec<Dab>, cluster: &LeafCluster, tier: WorldTier, density: f32) {
+    let base_count = match tier {
+        WorldTier::Near => (48.0 * cluster.foliage_density).round() as usize,
+        WorldTier::Middle => (20.0 * cluster.foliage_density).round() as usize,
+        WorldTier::Far => (11.0 * cluster.foliage_density).round() as usize,
+    };
+    let count = scaled_budget(base_count, density);
     for index in 0..count {
         let angle = index as f32 * 2.399_963
             + cluster.palette_offset as f32 * 0.61
@@ -110,13 +180,24 @@ fn append_leaf_dabs(dabs: &mut Vec<Dab>, cluster: &LeafCluster) {
         } else {
             Vec3::X
         };
+        let touch = match tier {
+            WorldTier::Near => 0.27,
+            WorldTier::Middle | WorldTier::Far => 0.40,
+        };
+        let touch_scale = 1.0 + crown_hash(cluster.seed, index, 14) * 0.60;
 
         dabs.push(Dab {
             position: surface,
             direction,
             size: Vec2::new(
-                0.16 + crown_hash(cluster.seed, index, 3) * 0.055,
-                0.30 + crown_hash(cluster.seed, index, 4) * 0.20,
+                cluster.radius.x
+                    * touch
+                    * (0.62 + crown_hash(cluster.seed, index, 3) * 0.24)
+                    * touch_scale,
+                cluster.radius.y
+                    * touch
+                    * (0.82 + crown_hash(cluster.seed, index, 4) * 0.28)
+                    * touch_scale,
             ),
             color: LEAF_PALETTE[(cluster.palette_offset
                 + crown_hash(cluster.seed, index, 10) as usize)
@@ -129,10 +210,20 @@ fn append_leaf_dabs(dabs: &mut Vec<Dab>, cluster: &LeafCluster) {
             brush_cell: ((index + cluster.palette_offset + cluster.seed as usize) % 8) as f32,
             normal,
             height: 0.028,
+            semantics: leaf_semantics(DabLodProfile::Foliage),
+            dynamics: DabDynamics::wind(0.9, crown_hash(cluster.seed, index, 12), 1.0),
         });
     }
 
-    for index in 0..4 {
+    let core_count = scaled_budget(
+        match tier {
+            WorldTier::Near => 4,
+            WorldTier::Middle => 2,
+            WorldTier::Far => 1,
+        },
+        density,
+    );
+    for index in 0..core_count {
         let offset = Vec3::new(
             (crown_hash(cluster.seed, index, 6) - 0.5) * cluster.radius.x * 0.42,
             -cluster.radius.y * (0.10 + crown_hash(cluster.seed, index, 7) * 0.20),
@@ -149,6 +240,8 @@ fn append_leaf_dabs(dabs: &mut Vec<Dab>, cluster: &LeafCluster) {
             brush_cell: ((cluster.palette_offset + index + 4 + cluster.seed as usize) % 8) as f32,
             normal: Vec3::Y,
             height: 0.020,
+            semantics: leaf_semantics(DabLodProfile::FoliageCore),
+            dynamics: DabDynamics::wind(0.45, crown_hash(cluster.seed, index, 13), 0.8),
         });
     }
 }

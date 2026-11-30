@@ -2,7 +2,7 @@ use std::f32::consts::TAU;
 
 use glam::Vec3;
 
-use crate::{world_config::WORLD_CONFIG, world_slice::path_center_x};
+use crate::{world_config::WorldConfig, world_seed::legacy_mix};
 
 pub struct LayoutSample {
     pub position: Vec3,
@@ -12,24 +12,24 @@ pub struct LayoutSample {
     pub variation_c: f32,
 }
 
-pub fn sample(seed: u32, index: u32) -> LayoutSample {
+pub fn sample(seed: u32, index: u32, config: WorldConfig) -> LayoutSample {
     let random_a = hash_to_unit(seed, index * 4);
     let random_b = hash_to_unit(seed, index * 4 + 1);
     let random_c = hash_to_unit(seed, index * 4 + 2);
     let random_d = hash_to_unit(seed, index * 4 + 3);
-    let extent = WORLD_CONFIG.terrain_extent * 0.94;
+    let extent = config.content_extent * 0.94;
     let mut x = (random_a * 2.0 - 1.0) * extent;
     let z = (random_b * 2.0 - 1.0) * extent;
 
-    let path_distance = x - path_center_x(z);
-    let path_clearance = WORLD_CONFIG.path_width + 0.85;
-    if path_distance.abs() < path_clearance {
-        x = (x + if path_distance < 0.0 {
+    let path_distance = config.way_distance(x, z);
+    let path_clearance = config.path_width + 0.85;
+    if path_distance < path_clearance {
+        let path_side = if x < config.path_center_x(z) {
             -path_clearance
         } else {
             path_clearance
-        })
-        .clamp(-extent, extent);
+        };
+        x = (x + path_side).clamp(-extent, extent);
     }
 
     let angle = random_c * TAU + (random_d - 0.5) * 0.35;
@@ -65,13 +65,8 @@ fn terrain_density(position: Vec3) -> f32 {
 }
 
 fn hash_to_unit(seed: u32, value: u32) -> f32 {
-    let mut state = seed
+    let state = seed
         .wrapping_add(value.wrapping_mul(0x9E37_79B9))
         .wrapping_add(0x68BC_21EB);
-    state ^= state >> 16;
-    state = state.wrapping_mul(0x7FEB_352D);
-    state ^= state >> 15;
-    state = state.wrapping_mul(0x846C_A68B);
-    state ^= state >> 16;
-    (state as f32) / (u32::MAX as f32)
+    legacy_mix(state)
 }

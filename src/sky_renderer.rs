@@ -1,16 +1,20 @@
 use bytemuck::{Pod, Zeroable};
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
-use crate::{app_config::ClearPreset, depth::DEPTH_FORMAT};
+use crate::{app_config::ClearPreset, depth::DEPTH_FORMAT, render_frame::WorldRenderFrame};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct SkyUniform {
     inverse_view_projection: [[f32; 4]; 4],
+    camera_position: [f32; 4],
     top_color: [f32; 4],
     horizon_color: [f32; 4],
     sun: [f32; 4],
+    haze: [f32; 4],
+    haze_sun: [f32; 4],
+    haze_params: [f32; 4],
 }
 
 pub struct SkyRenderer {
@@ -101,9 +105,19 @@ impl SkyRenderer {
         }
     }
 
-    pub fn update_camera(&self, queue: &wgpu::Queue, inverse_view_projection: Mat4) {
+    pub fn update_camera(
+        &self,
+        queue: &wgpu::Queue,
+        inverse_view_projection: Mat4,
+        camera_position: Vec3,
+        world: WorldRenderFrame,
+    ) {
         let mut settings = self.settings;
         settings.inverse_view_projection = inverse_view_projection.to_cols_array_2d();
+        settings.camera_position = [camera_position.x, camera_position.y, camera_position.z, 1.0];
+        settings.haze = world.haze;
+        settings.haze_sun = world.haze_sun;
+        settings.haze_params = world.haze_params;
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&settings));
     }
 
@@ -128,6 +142,7 @@ impl SkyUniform {
 
         Self {
             inverse_view_projection: Mat4::IDENTITY.to_cols_array_2d(),
+            camera_position: [0.0, 0.0, 0.0, 1.0],
             top_color,
             horizon_color,
             sun: [
@@ -136,6 +151,9 @@ impl SkyUniform {
                 sun_direction.z,
                 sun_intensity,
             ],
+            haze: [0.60, 0.60, 0.67, 0.0075],
+            haze_sun: [1.0, 0.89, 0.62, 0.10],
+            haze_params: [50.0, 0.0, 0.0, 1.0],
         }
     }
 }

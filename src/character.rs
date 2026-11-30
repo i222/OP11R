@@ -5,7 +5,7 @@ use glam::{Mat4, Vec3};
 use crate::{
     asset_probe::AssetReport,
     character_skin::CharacterSkin,
-    dab::Dab,
+    dab::{Dab, DabDynamics, DabSemantics},
     grid::GridVertex,
     movement,
     physics::{PLAYER_HEIGHT, PLAYER_RADIUS, PlayerSnapshot},
@@ -112,6 +112,9 @@ impl CharacterAdapter {
             brush_cell: 3.0,
             normal: Vec3::Y,
             height: 0.018,
+            semantics: DabSemantics::surface_laid()
+                .with_screen_bounds(glam::Vec2::new(3.0, 6.0), glam::Vec2::new(120.0, 300.0)),
+            dynamics: DabDynamics::stationary(),
         })
     }
 

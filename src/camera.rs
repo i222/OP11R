@@ -3,12 +3,23 @@ use std::time::Instant;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 
+use crate::render_frame::{WorldRenderFrame, WorldRenderUniform};
+
+/// Orbit distance remains bounded for the current third-person presentation;
+/// it is independent from the projection far plane used to keep the authored
+/// Stage 2 world visible through the horizon.
+pub const MAX_CAMERA_DISTANCE: f32 = 24.0;
+pub const MIN_CAMERA_DISTANCE: f32 = 2.5;
+pub const CAMERA_NEAR_PLANE: f32 = 0.2;
+pub const CAMERA_FAR_PLANE: f32 = 1200.0;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Camera {
     pub target: Vec3,
     pub yaw: f32,
     pub pitch: f32,
     pub distance: f32,
+    desired_distance: f32,
     pub fov_y_radians: f32,
     pub near: f32,
     pub far: f32,
@@ -21,20 +32,25 @@ impl Camera {
             yaw: 0.75,
             pitch: 0.52,
             distance: 12.0,
+            desired_distance: 12.0,
             fov_y_radians: 45.0_f32.to_radians(),
-            near: 0.1,
-            far: 100.0,
+            near: CAMERA_NEAR_PLANE,
+            far: CAMERA_FAR_PLANE,
         }
     }
 
     pub fn position(&self) -> Vec3 {
+        self.position_at(self.distance)
+    }
+
+    pub fn position_at(&self, distance: f32) -> Vec3 {
         let horizontal = self.pitch.cos();
         self.target
             + Vec3::new(
                 self.yaw.sin() * horizontal,
                 self.pitch.sin(),
                 self.yaw.cos() * horizontal,
-            ) * self.distance
+            ) * distance
     }
 
     pub fn view_matrix(&self) -> Mat4 {
@@ -59,13 +75,83 @@ impl Camera {
     }
 
     pub fn zoom(&mut self, amount: f32) {
-        self.distance = (self.distance * (-amount).exp()).clamp(2.5, 60.0);
+        self.desired_distance = (self.desired_distance * (-amount).exp())
+            .clamp(MIN_CAMERA_DISTANCE, MAX_CAMERA_DISTANCE);
+        self.distance = self.desired_distance;
     }
 
-    pub fn uniform(&self, aspect: f32) -> CameraUniform {
+    pub fn desired_distance(&self) -> f32 {
+        self.desired_distance
+    }
+
+    pub fn set_distance(&mut self, distance: f32) {
+        let distance = distance.clamp(MIN_CAMERA_DISTANCE, MAX_CAMERA_DISTANCE);
+        self.distance = distance;
+        self.desired_distance = distance;
+    }
+
+    pub fn restore_unobstructed_distance(&mut self, dt: f32) {
+        let amount = 1.0 - (-10.0 * dt.clamp(0.0, 0.25)).exp();
+        self.distance += (self.desired_distance - self.distance) * amount;
+    }
+
+    pub fn apply_obstruction(&mut self, distance: f32) {
+        self.distance = distance.clamp(MIN_CAMERA_DISTANCE, self.desired_distance);
+    }
+
+    pub fn uniform(
+        &self,
+        aspect: f32,
+        viewport_width: u32,
+        viewport_height: u32,
+        render_frame: WorldRenderFrame,
+    ) -> CameraUniform {
+        let position = self.position();
+        let forward = (self.target - position).normalize_or_zero();
+        let right = forward.cross(Vec3::Y).normalize_or_zero();
+        let up = right.cross(forward).normalize_or_zero();
         CameraUniform {
             view_projection: self.view_projection(aspect).to_cols_array_2d(),
+            world: render_frame.uniform(),
+            camera_position: [position.x, position.y, position.z, 1.0],
+            camera_right: [right.x, right.y, right.z, 0.0],
+            camera_up: [up.x, up.y, up.z, 0.0],
+            viewport: [
+                viewport_width.max(1) as f32,
+                viewport_height.max(1) as f32,
+                0.0,
+                0.0,
+            ],
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        CAMERA_FAR_PLANE, CAMERA_NEAR_PLANE, Camera, MAX_CAMERA_DISTANCE, MIN_CAMERA_DISTANCE,
+    };
+
+    #[test]
+    fn default_projection_covers_stage2_horizon_range() {
+        let camera = Camera::default();
+
+        assert_eq!(camera.near, CAMERA_NEAR_PLANE);
+        assert_eq!(camera.far, CAMERA_FAR_PLANE);
+        assert!(camera.far >= 4.0 * 256.0);
+    }
+
+    #[test]
+    fn zoom_stays_inside_current_world_camera_limits() {
+        let mut camera = Camera::default();
+
+        camera.zoom(-100.0);
+        assert_eq!(camera.distance, MAX_CAMERA_DISTANCE);
+        assert_eq!(camera.desired_distance(), MAX_CAMERA_DISTANCE);
+
+        camera.zoom(100.0);
+        assert_eq!(camera.distance, MIN_CAMERA_DISTANCE);
+        assert_eq!(camera.desired_distance(), MIN_CAMERA_DISTANCE);
     }
 }
 
@@ -79,6 +165,11 @@ impl Default for Camera {
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct CameraUniform {
     pub view_projection: [[f32; 4]; 4],
+    pub world: WorldRenderUniform,
+    pub camera_position: [f32; 4],
+    pub camera_right: [f32; 4],
+    pub camera_up: [f32; 4],
+    pub viewport: [f32; 4],
 }
 
 pub struct FrameContext {
@@ -143,7 +234,12 @@ impl FrameContext {
         }
     }
 
-    pub fn camera_uniform(&self) -> CameraUniform {
-        self.camera.uniform(self.aspect())
+    pub fn camera_uniform(&self, render_frame: WorldRenderFrame) -> CameraUniform {
+        self.camera.uniform(
+            self.aspect(),
+            self.viewport_width,
+            self.viewport_height,
+            render_frame,
+        )
     }
 }

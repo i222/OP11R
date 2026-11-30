@@ -9,10 +9,9 @@ technical implementation, not an official port or a finished game.
 
 ## Status
 
-### Stage 1 — Native foundation
+### Stage 1 — Native foundation and visual baseline
 
-The current implementation is Stage 1. It validates the native architecture
-with one working Autumn world slice:
+The visual content remains the Stage 1 Autumn baseline:
 
 - a native `winit` window and `wgpu` renderer using the Metal backend;
 - procedural terrain, path, trees, undergrowth, and painterly dabs;
@@ -21,12 +20,23 @@ with one working Autumn world slice:
 - GLB asset probing and a character adapter with placeholder fallback;
 - deterministic input replay, runtime diagnostics, and PNG capture.
 
-### Stage 2 — Visual recreation
+### Stage 2 — World framework current slice
 
-Stage 2 will be an attempt to reproduce the full visual character of the
-original Oil Paint: world composition, dab density and behavior, lighting,
-atmosphere, paint material, character presentation, and a broader scene
-experience. It is a direction for development, not a promise of pixel parity.
+The active Autumn runtime now uses the reference-scale terrain field
+(`256/1025`) with separate render and playable bounds. Trees use a
+deterministic reference-sized forest population with near/middle/far detail,
+the clearing hero oak, and entrance gate landmarks. Camera-driven
+carpet/undergrowth rings replace the near static floor, while haze, painted
+horizon underpainting, and normal-aware bark shading preserve distance depth.
+The Stage 1 authored population stays available as a compatibility baseline.
+
+This Stage 2 slice is an implementation step toward reproducing the visual
+character of the original Oil Paint: world composition, dab density and
+behavior, lighting, atmosphere, paint material, character presentation, and a
+broader scene experience. It is not a promise of pixel parity.
+
+Detailed implementation plan: [Stage 2 plan](docs/plans/stage-2-world-framework-plan.md).
+Project roadmap: [roadmap](docs/plans/roadmap.md).
 
 ## Preview
 
@@ -40,6 +50,17 @@ ground dabs, and runtime diagnostics overlay.*
 *Stage 1 close-up: the character bridge, painterly path surface, foliage, and
 interactive controls.*
 
+![Stage 2 startup configuration](docs/media/Screenshot%202026-11-30%20at%2019.01.17.png)
+
+*Stage 2 setup: world, resolution, quality preset, and performance budgets are
+selected before world generation.*
+
+![Stage 2 Autumn forest runtime](docs/media/screenshot-1796061957549.png)
+
+*Stage 2 runtime checkpoint: the reference-scale Autumn forest with
+near/middle/far tree detail, painterly ground coverage, distance haze, and the
+runtime diagnostics bar.*
+
 ## Quick start
 
 Requirements: current stable Rust and macOS with Metal support.
@@ -52,6 +73,31 @@ cargo run --release -- --clear warm
 
 Run the command from the repository root. `--clear` accepts `warm`, `cool`, and
 `dark`.
+
+When no performance parameters are provided, the application opens a graphical
+startup dialog before building the world. It supports world and resolution
+selection, a quality preset, and individual controls for terrain cells,
+content extent, dab/forest density, leaves, particles, shadows, FPS, and frame
+latency. `--setup` forces the dialog; `--no-setup` accepts the safe defaults.
+
+On an older GPU, start with a bounded performance preset:
+
+```sh
+cargo run --release -- --quality low --resolution 800x500
+```
+
+To choose the world, window size, and quality before world generation:
+
+```sh
+cargo run --release -- --setup
+```
+
+The current world choice is `autumn`; supported resolutions are `800x500`,
+`960x640`, and `1280x800`; quality presets are `low`, `balanced`, and `high`.
+The dialog is prefilled with the safe `Autumn test`, `800x500`, and `Low`
+selection. Quality reduces generated and uploaded dab/tree/effect counts,
+disables shadows in `Low`, and paces presentation; it is not only viewport
+scaling.
 
 Without Git LFS, the application can still start with a placeholder character.
 Full character-bridge validation requires:
@@ -93,6 +139,10 @@ Renderer diagnostics:
 - `R` / `H` / `G` / `S` — switch debug channel;
 - `C` — copy runtime diagnostics;
 - camera button — save a timestamped PNG and runtime report to `artifacts/`.
+
+The runtime diagnostics include the selected world/resolution/quality and the
+effective density/FPS/shadow budgets. See the detailed
+[Stage 2 performance plan](docs/plans/stage-2-performance-plan.md).
 
 ## Architecture
 

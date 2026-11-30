@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3};
 
-use crate::terrain::{HEIGHT_SCALE, Terrain};
+use crate::{surface_field::SurfaceRaster, terrain::HEIGHT_SCALE};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -9,24 +9,35 @@ pub struct TerrainVertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
     pub color: [f32; 3],
+    pub surface_uv: [f32; 2],
 }
 
 impl TerrainVertex {
-    fn new(terrain: &Terrain, x: f32, z: f32) -> Self {
-        let height = terrain.height_at(Vec2::new(x, z));
-        let normal = terrain.normal_at(Vec2::new(x, z));
+    fn new(surface: &SurfaceRaster, x: f32, z: f32) -> Self {
+        let position = Vec2::new(x, z);
+        let height = surface.height_at(position);
+        let normal = surface.normal_at(position);
         let color = color_for_height(height);
+        let surface_uv = [
+            x / (surface.extent() * 2.0) + 0.5,
+            z / (surface.extent() * 2.0) + 0.5,
+        ];
 
         Self {
             position: [x, height, z],
             normal: normal.to_array(),
             color,
+            surface_uv,
         }
     }
 
     pub fn layout<'a>() -> wgpu::VertexBufferLayout<'a> {
-        const ATTRIBUTES: [wgpu::VertexAttribute; 3] =
-            wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3];
+        const ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
+            0 => Float32x3,
+            1 => Float32x3,
+            2 => Float32x3,
+            3 => Float32x2
+        ];
 
         wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<TerrainVertex>() as wgpu::BufferAddress,
@@ -36,22 +47,23 @@ impl TerrainVertex {
     }
 }
 
-pub fn vertices(terrain: &Terrain) -> Vec<TerrainVertex> {
-    let cells = crate::world_config::WORLD_CONFIG.terrain_cells;
-    let mut vertices = Vec::with_capacity(cells * cells * 6);
-    let step = terrain.extent * 2.0 / cells as f32;
+pub fn vertices(surface: &SurfaceRaster, cells: usize) -> Vec<TerrainVertex> {
+    assert!(cells > 0, "terrain mesh requires at least one cell");
+    let cells_usize = cells;
+    let mut vertices = Vec::with_capacity(cells_usize * cells_usize * 6);
+    let step = surface.extent() * 2.0 / cells as f32;
 
     for z_index in 0..cells {
-        let z0 = -terrain.extent + z_index as f32 * step;
+        let z0 = -surface.extent() + z_index as f32 * step;
         let z1 = z0 + step;
 
         for x_index in 0..cells {
-            let x0 = -terrain.extent + x_index as f32 * step;
+            let x0 = -surface.extent() + x_index as f32 * step;
             let x1 = x0 + step;
-            let south_west = TerrainVertex::new(terrain, x0, z0);
-            let south_east = TerrainVertex::new(terrain, x1, z0);
-            let north_east = TerrainVertex::new(terrain, x1, z1);
-            let north_west = TerrainVertex::new(terrain, x0, z1);
+            let south_west = TerrainVertex::new(surface, x0, z0);
+            let south_east = TerrainVertex::new(surface, x1, z0);
+            let north_east = TerrainVertex::new(surface, x1, z1);
+            let north_west = TerrainVertex::new(surface, x0, z1);
 
             vertices.extend_from_slice(&[
                 south_west, south_east, north_east, south_west, north_east, north_west,

@@ -1,7 +1,11 @@
 use glam::{Vec2, Vec3};
 
 use crate::{
-    dab::Dab, terrain::Terrain, tree, world_config::WORLD_CONFIG, world_slice::path_center_x,
+    dab::{Dab, DabDynamics, DabLodProfile, DabSemantics},
+    surface_field::SurfaceRaster,
+    world_config::scaled_budget,
+    world_layout::WorldLayout,
+    world_seed::legacy_mix,
 };
 
 const UNDERGROWTH_DAB_TARGET: usize = 18_000;
@@ -17,18 +21,19 @@ const UNDERGROWTH_PALETTE: [Vec3; 6] = [
     Vec3::new(0.34, 0.24, 0.045),
 ];
 
-pub fn generate(terrain: &Terrain) -> Vec<Dab> {
-    let tree_bases: Vec<Vec2> = tree::base_positions().collect();
-    let mut dabs = Vec::with_capacity(UNDERGROWTH_DAB_TARGET);
-    let clump_count = UNDERGROWTH_DAB_TARGET / 5;
+pub fn generate(surface: &SurfaceRaster, world_layout: &WorldLayout) -> Vec<Dab> {
+    let tree_bases: Vec<Vec2> = world_layout.tree_bases().collect();
+    let target = scaled_budget(UNDERGROWTH_DAB_TARGET, surface.config().floor_density);
+    let mut dabs = Vec::with_capacity(target);
+    let clump_count = target.div_ceil(5);
 
     for clump in 0..(clump_count * 2) {
         let center = Vec2::new(
-            sample(clump, 0) * terrain.extent * 1.82 - terrain.extent * 0.91,
-            sample(clump, 1) * terrain.extent * 1.82 - terrain.extent * 0.91,
+            sample(clump, 0) * surface.content_extent() * 1.82 - surface.content_extent() * 0.91,
+            sample(clump, 1) * surface.content_extent() * 1.82 - surface.content_extent() * 0.91,
         );
         for blade in 0..5 {
-            if dabs.len() >= UNDERGROWTH_DAB_TARGET {
+            if dabs.len() >= target {
                 return dabs;
             }
 
@@ -38,11 +43,11 @@ pub fn generate(terrain: &Terrain) -> Vec<Dab> {
                     (sample(index, 2) - 0.5) * 1.05,
                     (sample(index, 3) - 0.5) * 0.90,
                 );
-            if excluded(position.x, position.y, &tree_bases) {
+            if excluded(surface, position.x, position.y, &tree_bases) {
                 continue;
             }
 
-            let normal = terrain.normal_at(position);
+            let normal = surface.normal_at(position);
             let angle = sample(index, 4) * std::f32::consts::TAU;
             let planar = Vec3::new(angle.cos(), 0.0, angle.sin());
             let tangent = (planar - normal * planar.dot(normal)).normalize_or_zero();
@@ -77,7 +82,7 @@ pub fn generate(terrain: &Terrain) -> Vec<Dab> {
                 % UNDERGROWTH_PALETTE.len()];
 
             dabs.push(Dab {
-                position: Vec3::new(position.x, terrain.height_at(position), position.y),
+                position: Vec3::new(position.x, surface.height_at(position), position.y),
                 direction,
                 size: Vec2::new(width, height),
                 color,
@@ -86,6 +91,10 @@ pub fn generate(terrain: &Terrain) -> Vec<Dab> {
                 brush_cell: sample(index, 11) * 8.0,
                 normal,
                 height: 0.020,
+                semantics: DabSemantics::surface_laid()
+                    .with_lod_profile(DabLodProfile::FloorStatic)
+                    .with_screen_bounds(Vec2::new(2.5, 12.0), Vec2::new(60.0, 420.0)),
+                dynamics: DabDynamics::wind(0.72, sample(index, 12), 0.85).with_glaze(1.0),
             });
         }
     }
@@ -93,8 +102,8 @@ pub fn generate(terrain: &Terrain) -> Vec<Dab> {
     dabs
 }
 
-fn excluded(x: f32, z: f32, tree_bases: &[Vec2]) -> bool {
-    if (x - path_center_x(z)).abs() < WORLD_CONFIG.path_width + PATH_GAP {
+fn excluded(surface: &SurfaceRaster, x: f32, z: f32, tree_bases: &[Vec2]) -> bool {
+    if surface.way_distance(x, z) < surface.config().path_width + PATH_GAP {
         return true;
     }
     let position = Vec2::new(x, z);
@@ -104,13 +113,8 @@ fn excluded(x: f32, z: f32, tree_bases: &[Vec2]) -> bool {
 }
 
 fn sample(index: usize, channel: u32) -> f32 {
-    let mut state = (index as u32)
+    let state = (index as u32)
         .wrapping_mul(0x9E37_79B9)
         .wrapping_add(channel.wrapping_mul(0x68BC_21EB));
-    state ^= state >> 16;
-    state = state.wrapping_mul(0x7FEB_352D);
-    state ^= state >> 15;
-    state = state.wrapping_mul(0x846C_A68B);
-    state ^= state >> 16;
-    state as f32 / u32::MAX as f32
+    legacy_mix(state)
 }

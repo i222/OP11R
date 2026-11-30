@@ -15,7 +15,9 @@ struct ShadowUniform {
 
 pub struct ShadowRenderer {
     _shadow_texture: wgpu::Texture,
+    _figure_shadow_texture: wgpu::Texture,
     shadow_view: wgpu::TextureView,
+    figure_shadow_view: wgpu::TextureView,
     light_buffer: wgpu::Buffer,
     shadow_camera_bind_group: wgpu::BindGroup,
     receiver_bind_group_layout: wgpu::BindGroupLayout,
@@ -41,6 +43,22 @@ impl ShadowRenderer {
             view_formats: &[],
         });
         let shadow_view = shadow_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let figure_shadow_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("stage-18-figure-shadow-depth"),
+            size: wgpu::Extent3d {
+                width: SHADOW_SIZE,
+                height: SHADOW_SIZE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: DEPTH_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let figure_shadow_view =
+            figure_shadow_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("stage-07-shadow-sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -97,6 +115,16 @@ impl ShadowRenderer {
                         },
                         count: None,
                     },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 3,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Depth,
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
                 ],
             });
         let receiver_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -115,11 +143,17 @@ impl ShadowRenderer {
                     binding: 2,
                     resource: light_buffer.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&figure_shadow_view),
+                },
             ],
         });
         Self {
             _shadow_texture: shadow_texture,
+            _figure_shadow_texture: figure_shadow_texture,
             shadow_view,
+            figure_shadow_view,
             light_buffer,
             shadow_camera_bind_group,
             receiver_bind_group_layout,
@@ -140,12 +174,20 @@ impl ShadowRenderer {
         &self.shadow_view
     }
 
+    pub fn figure_shadow_view(&self) -> &wgpu::TextureView {
+        &self.figure_shadow_view
+    }
+
     pub fn shadow_camera_bind_group(&self) -> &wgpu::BindGroup {
         &self.shadow_camera_bind_group
     }
 
     pub fn toggle(&mut self, queue: &wgpu::Queue) {
-        self.enabled = !self.enabled;
+        self.set_enabled(queue, !self.enabled);
+    }
+
+    pub fn set_enabled(&mut self, queue: &wgpu::Queue, enabled: bool) {
+        self.enabled = enabled;
         queue.write_buffer(
             &self.light_buffer,
             64,
@@ -155,6 +197,10 @@ impl ShadowRenderer {
 
     pub fn mode_label(&self) -> &'static str {
         if self.enabled { "on" } else { "off" }
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
     }
 }
 
