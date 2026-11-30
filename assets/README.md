@@ -24,8 +24,8 @@ are unavailable. To test different files:
 
 ```sh
 cargo run --release -- \
-  --body-asset /path/to/body.glb \
-  --clips-asset /path/to/clips.glb
+  --body-asset path/to/body.glb \
+  --clips-asset path/to/clips.glb
 ```
 
 ## Attribution

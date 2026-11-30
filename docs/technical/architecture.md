@@ -1,157 +1,98 @@
-# Архитектура
+# Architecture
 
-## Обзор
+## Scope
 
-Приложение — один native desktop binary. `winit` управляет окном и событиями,
-`wgpu` — GPU resources и passes, а CPU готовит terrain, world layout,
-physics state и character pose.
+The project is one native desktop Rust binary. `winit` owns the window and
+lifecycle, `wgpu` owns GPU resources and passes, CPU modules build deterministic
+world packets, and Rapier owns player motion and collision authority.
 
 ```text
-CLI
-  └─ App / winit event loop
-      └─ State
-          ├─ WorldRuntime (surface, layout, packets, representation LOD, ring state)
-          ├─ world definition, seed and frame contracts
-          ├─ Rapier physics and movement
-          ├─ camera and input replay
-          ├─ GLB probe / character adapter
-          ├─ wgpu renderers
-          └─ egui diagnostics / capture
+main.rs
+└── app::run
+    ├── app::state       GPU/runtime state
+    ├── app::input       native event routing
+    ├── app::update      simulation and upload preparation
+    ├── app::render      pass order and presentation
+    ├── app::ui          egui composition
+    └── app::diagnostics runtime text and clipboard export
+
+worlds::autumn::AutumnWorldBuilder
+└── WorldBuildOutput (CPU only)
+    ├── engine contracts: surface, layout, render packet, physics packet
+    └── engine::runtime::WorldRuntime
+        ├── representation LOD
+        ├── camera-driven rings
+        └── frame state
 ```
 
-## Жизненный цикл
+## Lifecycle
 
-1. `app_config` читает стартовый clear preset, а
-   `WorldDefinition::autumn_stage2` задаёт активную Autumn scene/seed/config.
-   `WorldDefinition::autumn_stage1` остаётся явным baseline для replay и
-   визуального сравнения.
-2. `winit` создаёт native window и surface.
-3. `State::new` выбирает adapter, создаёт device/queue и настраивает surface.
-4. Создаются camera, depth target, scene target, shadow resources и renderer
-   modules.
-5. `WorldRuntime::build_with_progress` из world definition chunk-by-chunk
-   создаёт `SurfaceField`/dense raster, `WorldLayout`,
-   `WorldRenderPacket` со static dab layers, `PhysicsPacket` и
-   camera-following `RingSet`/`RepresentationLodFrame`, сообщая owned build
-   stages. Tree geometry и tree-dependent placement получают cached
-   layouts/tree bases из registry.
-6. Из `PhysicsPacket` создаётся Rapier world с terrain, boundary и player
-   body; tree colliders и terrain snapshot приходят через packet.
-7. `asset_probe` читает GLB metadata; `character_skin` и
-   `character_animation` подключаются, если body и clips доступны.
-8. `dynamic_dabs` обновляет camera-following leaves и sprint kick particles;
-   `update` также передаёт shared time/wind frame в GPU.
-9. Запускается event loop; `render` выполняет tree shadow, figure shadow,
-   scene, dab, finish и UI passes.
+1. `app::config` reads the startup options and selects a world adapter.
+2. `AutumnWorldBuilder` rasterizes the CPU surface, creates the generic object
+   layout, and assembles render and physics packets while reporting build stages.
+3. `State::new` creates the platform-selected `wgpu` instance and adapter,
+   then the device, queue, surface, camera buffer, scene targets, and renderer
+   resources.
+4. `PhysicsState` consumes the terrain and collider packet; it remains the
+   authority for player position, velocity, and grounded state.
+5. The character adapter probes GLB assets and selects a hydrated asset or a
+   diagnostic placeholder fallback.
+6. Each frame runs replay/physics, camera constraints, `WorldRuntime`, dynamic
+   dabs, shared frame uploads, shadow/scene/finish/UI passes, optional capture,
+   and presentation in that order.
 
-## Границы модулей
+## Module ownership
 
-### World data
+### Application
 
-`world`, `world_seed`, `world_config`, `surface_field`, `terrain`,
-`terrain_mesh`, `world_slice`, `world_layout`, `world_packets`, `world_runtime`,
-`ring_lod`, `representation_lod`, `tree`, `ground`, `dab_layout`, `path_dabs`,
-`tree_dabs`, `tree_floor_dabs`, `foliage_dabs`, `flower_dabs` и
-`undergrowth_dabs`, `dynamic_dabs` генерируют или описывают детерминированное содержимое
-Autumn slice. `terrain.rs` оставлен compatibility alias для
-`surface_field.rs`. `world.rs`, `world_seed.rs`, `surface_field.rs` и первый
-`world_layout.rs`/`world_packets.rs`/`world_runtime.rs`, pure `ring_lod.rs` и
-`representation_lod.rs` уже содержат Stage 2 contracts; `ground_ring.rs`
-связывает ring representatives с компактным `RingCellGpu`, а `dab_renderer.rs`
-расширяет их в WGSL ring pipeline. Autumn tree population уже содержит seeded
-near/middle/far registry с hero/gate landmarks. Tree geometry/dab ranges
-сохраняют object identity, а `WorldRenderer` и `DabRenderer` применяют общую
-visibility часть representation packet без per-tree draw-call fan-out.
-Near/middle/far payloads пока остаются одним object-owned batched buffer
-(separate mesh payloads и GPU culling — optional follow-up), а static floor
-near replacement уже подключён через `FloorStatic` shader profile поверх
-camera-driven carpet/undergrowth ring.
+`src/app/` is the composition shell. It may select a world source and connect
+adapters, but it does not generate Autumn content. `state.rs` owns mutable GPU
+and runtime resources. `input.rs`, `update.rs`, `render.rs`, `ui.rs`, and
+`diagnostics.rs` expose focused boundaries around that state.
 
-`SurfaceField` содержит Stage 1 legacy и Stage 2 reference-like Autumn analytic
-profiles, а `SurfaceRaster` предоставляет согласованные CPU
-height/classification buffers. Terrain mesh, Rapier heightfield и GPU terrain
-pass используют raster, camera collision также читает raster; текущие
-tree/path/foliage/floor placement layers читают raster напрямую. Render field
-и player/physics bounds разделены: активный Autumn использует terrain extent
-`256`, physics extent `192`, а finite leaf/grass/flower content Stage 2
-получает `content_extent=150`; tree registry уже покрывает reference forest
-corridor. Полная camera-driven floor density остаётся отдельным slice.
-Ring coverage и quality-aware static floor budgets подключены; дальнейшее
-удаление finite static coverage остаётся только после native visual/frame-time
-comparison.
-`representation_lod` обновляет generic camera-driven Near/Middle/Far weights
-и hysteresis по стабильным object anchors, не меняя world layout, replay или
-physics authority. `WorldRuntime` собирает их в packet-owned dab layers и
-отдаёт representation frame render adapters. Foliage dab shader дополнительно
-использует smooth distance-based keep/fade, поэтому дальний объект получает
-representative coverage вместо мгновенного удаления.
-Auxiliary legacy modules сохраняют compatibility alias до отдельного cleanup
-slice.
+### Engine
 
-### Physics, movement and camera
+`src/engine/contracts/` owns CPU-only `SurfaceField`/`SurfaceRaster`, generic
+object layout, aerial-perspective settings, geometry/dab ranges, render
+packets, and physics packets. `src/engine/runtime/` owns camera-distance LOD,
+ring replacement, and `WorldRuntime`. `paint/`, `camera/`, `physics/`, and
+`render/` own reusable data and adapters.
 
-`physics` владеет Rapier world и player snapshot. `movement` преобразует input
-в направление и heading. `camera`, `camera_collision` и `camera_follow`
-управляют orbit/follow режимами; `camera_collision` также сокращает boom
-перед near tree colliders, не меняя physics snapshot. `replay` выполняет
-deterministic scripted route.
+The engine files do not import `worlds::autumn`, allocate GPU resources during
+world building, or create Rapier state during generation. World definitions,
+deterministic generation helpers, character support, render targets, and ring
+services live in their owning engine submodules; no legacy root facades are
+needed.
 
-### Character
+### World content
 
-`asset_probe` проверяет body/clips и распознаёт Git LFS pointer.
-`character_skin` выполняет CPU skinning загруженного GLB, а
-`character_animation` семплирует Idle/Walk/Run tracks. `character` выбирает
-GLB, static mesh или placeholder fallback и добавляет pinned dab.
+`src/worlds/autumn/` owns tree population, tree geometry, path/floor/foliage/
+flower/undergrowth dabs, and the Autumn builder. It returns CPU data through
+`WorldSource`; it has no `wgpu` or Rapier ownership.
 
-Rapier остаётся источником world position и velocity; horizontal root motion из
-animation clips не применяется второй раз.
-
-### Rendering
-
-`render_frame`, `terrain_renderer`, `ground_renderer`, `world_renderer`, `dab_renderer`,
-`sky_renderer`, `shadow_renderer`, `finish_renderer`, `depth` и `scene_target`
-владеют соответствующими GPU resources и render passes. WGSL source находится
-в `shaders`. `WorldRenderFrame` и camera basis проходят через общий camera
-uniform; terrain и dab shaders используют один frame contract, а текущие
-Stage 1 values сохраняют прежнюю palette/light baseline. `DabDynamics` передаёт
-wind/glaze/phase/amplitude; `ShadowRenderer` держит отдельные tree и figure
-depth targets, чтобы character glaze не смешивался с неподвижной картой деревьев.
-
-### UI and capture
-
-`controls_ui` и `debug_icons` строят egui overlay. `capture` выполняет
-GPU readback в PNG и сохраняет timestamped runtime report рядом с изображением.
-
-## Поток кадра
+## Frame order
 
 ```text
-input
-  → physics / replay
-  → character pose and camera
-  → WorldRuntime frame/representation LOD/ring update
-  → DynamicDabField update
-  → shared WorldRenderFrame/camera uniform
-  → world and dab buffers
+native input
+  → replay and Rapier physics
+  → character pose and camera constraints
+  → WorldRuntime LOD/ring update
+  → dynamic dab update and buffer uploads
+  → shared camera/world-frame upload
   → tree shadow pass → figure shadow pass
-  → scene color/depth pass
+  → sky/terrain/world/dab scene pass
   → finish pass
-  → egui diagnostics
-  → surface
+  → egui UI pass
+  → optional PNG readback and runtime report
+  → surface presentation
 ```
 
-Resize пересоздаёт или изменяет surface-dependent resources и обновляет camera
-projection. World anchors и terrain coordinates не должны зависеть от размера
-окна.
+## Invariants
 
-## Архитектурные инварианты
-
-- один источник истины для player transform — physics snapshot;
-- world scene, seed, bounds и spawn принадлежат `WorldDefinition`;
-- procedural world и dab layout детерминированы;
-- `WorldRuntime` — единственный CPU owner built world snapshot;
-- мазки terrain остаются в world space;
-- render order, depth testing и shadow resources сохраняют painterly look;
-- отсутствие hydrated GLB не ломает запуск: используется диагностируемый
-  fallback;
-- runtime controls и capture diagnostics должны отражать фактическое состояние
-  renderer, а не исторический stage label.
+- The physics snapshot is the source of truth for player position and velocity.
+- World generation is deterministic for a definition, seed, and generation version.
+- Render and physics adapters consume packets derived from one CPU build output.
+- Dabs remain in world space; orbiting the camera does not regenerate placement.
+- Haze is a parameterized render contract and can be disabled by a world config.
+- Missing hydrated character assets produce a visible diagnostic fallback.
+- Controls, replay, diagnostics, screenshots, and clean shutdown remain stable.

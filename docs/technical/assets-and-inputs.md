@@ -1,66 +1,47 @@
-# Assets и provenance
+# Assets and provenance
 
 ## Runtime assets
 
-Единственные обязательные внешние runtime-файлы — character GLB:
+The only required external runtime files are the character GLBs:
 
-- `assets/figure/starter-man.glb` — body mesh, skin и skeleton;
-- `assets/figure/starter-man-clips.glb` — Idle/Walk/Run animation clips.
+- `assets/figure/starter-man.glb` — body mesh, skin, and skeleton;
+- `assets/figure/starter-man-clips.glb` — Idle, Walk, and Run clips.
 
-Оба файла отслеживаются через Git LFS. В обычном GitHub checkout без
-установленного LFS вместо бинарного содержимого можно получить pointer.
+Both files are tracked with Git LFS. A checkout without hydrated LFS content
+may contain a text pointer. The application reports the status and uses a
+placeholder/static fallback when the character cannot be loaded.
 
-Приложение проверяет наличие и формат файлов до загрузки character adapter.
-Если asset отсутствует, повреждён или не содержит ожидаемые skin/animation
-данные, runtime показывает status и использует placeholder/static fallback,
-когда это возможно.
+## Procedural data
 
-## Процедурные данные
-
-Внешние текстуры мира не нужны. Во время запуска генерируются:
-
-- terrain heightfield и path;
-- tree, foliage, flower и undergrowth layout;
-- painterly dab batches;
-- brush atlas и его channels;
-- sky;
-- depth и shadow targets.
-
-Такая схема сохраняет кодогенерируемый характер оригинального Oil Paint и
-уменьшает объём runtime-пакета.
+The world has no required external environment textures. Startup generates the
+terrain heightfield, path, object layout, painterly dab layers, brush atlas,
+sky, depth target, and shadow targets from deterministic CPU inputs.
 
 ## Asset overrides
 
-Для экспериментов с другими файлами:
+Use repository-relative or user-supplied paths when experimenting with GLBs:
 
 ```sh
-cargo run --release -- \
-  --body-asset /path/to/body.glb \
-  --clips-asset /path/to/clips.glb
+cargo run --release --   --body-asset path/to/body.glb   --clips-asset path/to/clips.glb
 ```
 
-`--asset <path>` является сокращённым override для clips asset. Без override
-поиск начинается с `assets/figure/`.
+`--asset path/to/clips.glb` is a shorthand clips override. The default search
+location is `assets/figure/`.
 
 ## Attribution
 
-Character assets происходят из проекта
-[Oil Paint](https://patch.gg/blendi/oil-paint):
+The character assets are separately attributed:
 
 - Patch's starter man — MakeHuman, CC0 1.0;
 - animation clips — Quaternius Universal Animation Library, CC0;
-- исходный код reference project — MIT.
+- reference project inspiration — [Oil Paint](https://patch.gg/blendi/oil-paint).
 
-Код этого репозитория также распространяется по [MIT License](../../LICENSE).
-Asset provenance нельзя трактовать как передачу copyright на исходный
-reference project; перед публикацией нужно сохранить эти notices рядом с
-GLB-файлами.
+Source code is distributed under the [MIT License](../../LICENSE). See
+[`assets/README.md`](../../assets/README.md) for the repository-level notices.
 
-## Правила для новых assets
+## Rules for new assets
 
-- добавлять только файлы с понятным источником и лицензией;
-- фиксировать источник и attribution в этом документе;
-- не коммитить секреты, приватные модели или локальные export caches;
-- не заменять GLB pointer случайным бинарным файлом без обновления provenance;
-- для крупных бинарных файлов использовать Git LFS и проверить clone/pull
-  сценарий на чистом checkout.
+- record source and license information in this document and `assets/README.md`;
+- keep large binaries in Git LFS;
+- do not commit secrets, private models, export caches, or machine data;
+- do not replace an LFS pointer with an unrelated binary without updating provenance.

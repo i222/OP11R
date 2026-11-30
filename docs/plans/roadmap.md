@@ -1,100 +1,55 @@
 # Roadmap
 
-Это верхнеуровневая карта этапов проекта. Детальные implementation plans
-создаются перед началом соответствующего этапа и не заменяют этот документ.
+This document is the high-level project map. Detailed implementation plans are
+created before each substantial stage and describe their own acceptance gates.
 
-## Stage 1 — native foundation и baseline
+## Stage 1 — native foundation
 
-- native `winit`/`wgpu`/Metal application shell;
-- terrain, physics, camera, character bridge и painterly dab baseline;
-- controls, replay, diagnostics и screenshot capture.
+Completed baseline: native `winit`/`wgpu` shell with platform-selected GPU
+backends, terrain, physics, camera, character bridge, painterly dabs,
+controls, replay, diagnostics, and PNG capture. Stage 1 remains a regression
+reference rather than a visual compatibility restriction.
 
-Stage 1 сохраняется как исторический regression reference, но после перехода
-к Stage 2 его визуальное поведение не является compatibility-ограничением.
+## Stage 2 — world framework and Autumn slice
 
-## Stage 2 — общий world framework
+The current runtime uses deterministic world definitions, seeded generation,
+shared surface/raster data, object layout, render/physics packets, camera
+obstruction, representation LOD, camera-driven floor rings, dynamic dabs,
+shadows, haze, finish, quality presets, and runtime diagnostics. The active
+Autumn field uses the reference-scale `256/1025` terrain contract, separate
+render/playable bounds, and seeded near/middle/far forest content.
 
-Текущий этап: implementation slices собраны, native visual acceptance
-остаётся финальным checkpoint перед Stage 2.5. Цель — собрать общий
-deterministic framework для Autumn и будущего Aurora без обещания визуального
-паритета:
-
-- world contracts, seeded generation и shared surface field;
-- world layout, render/physics packets и generic LOD boundary;
-- dynamic dabs, shadows, physics и runtime diagnostics;
-- camera obstruction against near world colliders;
-- startup world/resolution/quality selection and bounded GPU frame pacing;
-- расширенный reference-sized Autumn slice.
-- camera-driven floor/ring slice: quality-aware static floor budgets,
-  combined carpet/undergrowth ring coverage и `FloorStatic` near replacement;
-  screenshot/performance checkpoint остаётся обязательной приёмкой.
-- generic camera-driven representation LOD: stable world identity, near/middle/
-  far representations, smooth transition weights и запрет hard pop. Базовый
-  policy/frame contract и visibility application к batched geometry/dab/shadow
-  adapters уже добавлены; отдельные near/middle/far mesh payloads остаются
-  частью Stage 2 content. Autumn задаёт только scene-specific representation
-  data.
-
-Оставшиеся Stage 2 validation/follow-up slices описаны в
-[плане Stage 2](stage-2-world-framework-plan.md), а performance recovery
-slice — в [плане производительности](stage-2-performance-plan.md). Анализ
-дальних объектов и живописной дальности (far plane, дымка, painted horizon,
-bark underpainting, единая distance policy) — в
-[stage-2-distance-painting-plan.md](stage-2-distance-painting-plan.md).
+Stage 2 is an implementation step toward the visual language of Oil Paint. It
+does not promise pixel parity or a complete user-facing painting mode.
 
 ## Stage 2.5 — engine/world modularization
 
-Обязательный архитектурный review перед Stage 3. Цель — отделить reusable
-engine от scene-specific world content, не меняя пользовательское поведение.
+Completed internal refactor:
 
-Планируемые границы:
+- `main.rs` is a thin entrypoint and `src/app/` owns lifecycle/input/update/
+  render/UI/diagnostics composition;
+- `src/engine/contracts/` owns CPU-only surface, layout, haze, render, and
+  physics packet contracts;
+- `src/engine/runtime/`, `camera/`, `physics/`, `paint/`, and `render/` own
+  reusable runtime services and adapters;
+- `src/engine/world/`, `contracts/grid.rs`, and the nested app/engine support
+  modules keep world definitions, deterministic generation, character support,
+  targets, and runtime helpers out of the source root;
+- `src/worlds/autumn/` owns Autumn CPU generation and returns `WorldBuildOutput`;
+- a synthetic world source validates the runtime without Autumn coupling;
+- no compatibility facades or stale legacy modules remain in `src/`.
 
-```text
-src/engine/
-  world contracts, runtime, surface API, layout, packets
-  dabs, LOD, renderer adapters, shadows, physics, camera
+Stage 2.5 does not add a second playable world or new material parity. Native
+Low/Balanced smoke checks remain part of the handoff gate.
 
-src/worlds/
-  autumn/   definition, path/noise, forest, floor, effects
-  aurora/   definition и будущий scene content
+## Stage 3 — visual parity for one world
 
-src/app/ или main.rs
-  winit lifecycle, input routing, UI, capture
-```
+Future work focuses on measured Autumn comparisons: composition and density,
+dab material/impasto, palette and lighting, haze/sky/shadows/finish, character
+presentation, and camera behavior. Pixel parity is not promised.
 
-Правила Stage 2.5:
+## After Stage 3
 
-- engine не импортирует Autumn или Aurora;
-- world modules не создают напрямую `wgpu` и Rapier state;
-- scene-specific code отдаёт definitions и packets через общие contracts;
-- generic runtime не получает `if autumn`/`if aurora` branches;
-- текущий Autumn baseline, controls, replay и capture сохраняются;
-- сначала используются Rust modules внутри текущего crate, без premature
-  разделения на Cargo packages.
-
-Критерии завершения:
-
-- Autumn подключается через world-module boundary;
-- минимальный test world подтверждает независимость engine;
-- renderer/physics используют только engine packets;
-- quality gates и актуальные Stage 2 visual/runtime checks проходят;
-- подробный plan и review slices согласованы до реализации.
-
-## Stage 3 — visual parity одного мира
-
-После Stage 2.5 первым целевым миром становится Autumn. Цель — максимально
-приблизить его к оригиналу по фиксированным screenshot/runtime baselines:
-
-- world composition и плотность леса;
-- настройка floor/ring LOD и understorey поверх общего LOD-контракта;
-- dab material, impasto, palette и lighting;
-- haze, sky, shadows и canvas finish;
-- character, cloak, camera и dynamic presentation.
-
-Pixel parity не обещается: результат оценивается по измеримым визуальным
-сравнениям и сохранению native Rust/wgpu target.
-
-## После Stage 3
-
-Aurora реализуется как отдельный world module поверх engine contracts:
-ridge terrain, snow/rock layers, spruce forest, fjord, cabin и aurora effects.
+Aurora can be added as a separate world module over the engine contracts:
+ridge terrain, snow/rock layers, spruce forest, fjord, cabin, and aurora
+specific effects.
