@@ -6,6 +6,7 @@ pub(crate) mod brush;
 pub(crate) mod dab;
 pub(crate) mod dab_layout;
 pub(crate) mod dynamic_dabs;
+pub(crate) mod grain;
 pub(crate) mod render_frame;
 
 pub(crate) use brush::{BrushChannel, BrushSheet};

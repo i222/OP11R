@@ -2,6 +2,7 @@
 
 #![allow(unused_imports)]
 
+pub(crate) mod figure;
 pub(crate) mod grid;
 pub(crate) mod haze;
 pub(crate) mod layout;

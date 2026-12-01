@@ -7,8 +7,10 @@
 //! [`Locomotion::commit`].
 //!
 //! Constants come from `src/figure/player.js` (`TUNING`, `intent`, `update`,
-//! `step`) and `src/figure/animator.js` (`SETUP.speeds`). The clip-driven starts,
-//! stops and turns belong to the animation port and are not modelled here.
+//! `step`) and `src/figure/animator.js` (`SETUP.speeds`). The animation-facing
+//! telemetry at the bottom of the module is plain data; it lets the character
+//! animator reproduce the reference starts, stops and turns without depending
+//! on Rapier.
 
 use glam::{Vec2, Vec3};
 
@@ -59,14 +61,28 @@ const WALL_SLOW: f32 = 20.0;
 pub struct Control {
     /// Camera-relative request: `x` is right (+1) to left (−1), `y` forward (+1) to back (−1).
     pub move_input: Vec2,
-    /// Shift is held.
+    /// Sprint gait: Shift is held, or the Q cycle is on sprint.
     pub sprint: bool,
-    /// Walk gait: Alt is held, or CapsLock toggled walking on (not both).
+    /// Walk gait: Alt is held, or the Q cycle is on walk.
     pub walk: bool,
     /// Strafe: F or the right mouse button is held.
     pub strafe: bool,
     /// Jump was pressed since the previous step.
     pub jump: bool,
+}
+
+/// Locomotion data consumed by the CPU character animator.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LocomotionSnapshot {
+    pub strafe: bool,
+    pub walk: bool,
+    pub sprint: bool,
+    pub intent_magnitude: f32,
+    pub intent_yaw: Option<f32>,
+    pub move_angle: f32,
+    pub turn_rate: f32,
+    pub forward_acceleration: f32,
+    pub jump_started: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,6 +178,13 @@ pub struct Locomotion {
     /// Simulated seconds since take-off.
     since_take_off: f32,
     blocked_frames: u32,
+    strafe: bool,
+    intent_magnitude: f32,
+    intent_yaw: Option<f32>,
+    move_angle: f32,
+    turn_rate: f32,
+    forward_acceleration: f32,
+    jump_started: bool,
 }
 
 impl Locomotion {
@@ -176,6 +199,13 @@ impl Locomotion {
             airborne_step: false,
             since_take_off: f32::INFINITY,
             blocked_frames: 0,
+            strafe: false,
+            intent_magnitude: 0.0,
+            intent_yaw: None,
+            move_angle: 0.0,
+            turn_rate: 0.0,
+            forward_acceleration: 0.0,
+            jump_started: false,
         }
     }
 
@@ -192,11 +222,32 @@ impl Locomotion {
         self.grounded
     }
 
+    pub fn animation_snapshot(&self) -> LocomotionSnapshot {
+        LocomotionSnapshot {
+            strafe: self.strafe,
+            walk: false,
+            sprint: false,
+            intent_magnitude: self.intent_magnitude,
+            intent_yaw: self.intent_yaw,
+            move_angle: self.move_angle,
+            turn_rate: self.turn_rate,
+            forward_acceleration: self.forward_acceleration,
+            jump_started: self.jump_started,
+        }
+    }
+
     /// Works out the velocity (m/s) for one fixed step, including jump and gravity.
     pub fn plan(&mut self, dt: f32, control: Control, look_yaw: f32) -> Vec3 {
         let want = Intent::from_control(control, look_yaw);
+        let previous_heading = self.heading;
+        let previous_speed = self.speed;
+        self.strafe = control.strafe;
+        self.intent_magnitude = want.mag;
+        self.intent_yaw = (want.mag > 0.05).then_some(want.dir_yaw);
+        self.jump_started = false;
         if self.grounded {
             if control.jump {
+                self.jump_started = true;
                 self.take_off(control.strafe);
             } else {
                 let horizontal = self.drive_on_ground(dt, control.strafe, look_yaw, want);
@@ -220,6 +271,13 @@ impl Locomotion {
             self.velocity.y -= gravity * dt;
         }
         self.velocity.y = self.velocity.y.max(-MAX_FALL_SPEED);
+        self.move_angle = if want.mag > 0.05 {
+            angle_wrap(want.dir_yaw - self.heading)
+        } else {
+            self.move_angle
+        };
+        self.turn_rate = angle_wrap(self.heading - previous_heading) / dt.max(0.0001);
+        self.forward_acceleration = (self.speed - previous_speed) / dt.max(0.0001);
         self.velocity
     }
 
@@ -269,6 +327,13 @@ impl Locomotion {
         self.grounded = true;
         self.airborne_step = false;
         self.blocked_frames = 0;
+        self.strafe = false;
+        self.intent_magnitude = 0.0;
+        self.intent_yaw = None;
+        self.move_angle = 0.0;
+        self.turn_rate = 0.0;
+        self.forward_acceleration = 0.0;
+        self.jump_started = false;
     }
 
     fn take_off(&mut self, strafe: bool) {

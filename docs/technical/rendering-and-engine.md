@@ -10,20 +10,23 @@ state; GPU ownership remains inside engine/render and the paint adapters.
 
 Key resources include the camera uniform, offscreen scene color/depth target,
 depth target, shadow maps, brush atlas, terrain buffers, world geometry buffers,
-dab instance buffers, and egui resources.
+dab instance buffers, the painted wanderer's triangle buffer with its palette
+uniform and grain texture, and egui resources.
 
 ## Pass order
 
 1. tree shadow depth pass;
-2. figure shadow depth pass;
-3. sky and terrain underpainting;
-4. batched world geometry and static/dynamic dabs;
-5. finish/raw fullscreen pass;
-6. egui diagnostics;
-7. optional surface readback and presentation.
+2. figure shadow depth pass: the debug ring and the painted wanderer's triangles;
+3. sky, terrain underpainting, and batched world geometry, with the debug ring;
+4. painted wanderer triangles (`shaders/figure.wgsl`);
+5. static, ring, and character dab batches (pins, hat, cloak, and the marker);
+6. finish/raw fullscreen pass;
+7. egui diagnostics;
+8. optional surface readback and presentation.
 
 The order is intentionally preserved by `app/render.rs`. Finish and depth debug
-remain runtime controls, not separate application modes.
+remain runtime controls, not separate application modes. The wanderer's paint is
+described in [character paint](character-paint.md).
 
 ## Dab contract
 
@@ -34,9 +37,12 @@ dab pass applies coverage, streak, height/impasto, wind/glaze parameters, and
 the shared aerial-perspective contract.
 
 Surface-laid dabs use terrain normals and remain pinned in world coordinates.
-Tree, foliage, and character dabs may use camera-facing semantics, but camera
-orbit must not change their world anchors. The engine packet carries geometry
-and dab ranges keyed by stable object ID.
+Tree and foliage dabs may use camera-facing semantics. The wanderer's pins, hat,
+and cloak are camera-facing cards written as surface-laid dabs with the eye as
+their normal; the shader ignores their minimum screen size (see
+[character paint](character-paint.md)). Camera orbit must not change any dab's
+world anchor. The engine packet carries geometry and dab ranges keyed by stable
+object ID.
 
 ## World and surface
 
@@ -53,8 +59,9 @@ configurable parameter set, so a future night configuration can pass
 
 ## Shadows and resize
 
-`ShadowRenderer` owns separate tree and figure depth targets. World and terrain
-receivers consume the shared shadow bind groups. On resize, surface
+`ShadowRenderer` owns separate tree and figure depth targets, both 1024² and lit
+from one light matrix. World and terrain receivers consume the shared shadow bind
+groups; the figure target feeds the glaze on world dabs. On resize, surface
 configuration, camera projection, scene targets, depth resources, screenshot
 size, and egui screen descriptors must be updated together.
 

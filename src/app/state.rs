@@ -9,6 +9,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use glam::Vec3;
+
 use crate::{
     app::{
         config::{ClearPreset, StartupConfig, WorldChoice},
@@ -19,12 +21,13 @@ use crate::{
         camera::{CameraFollow, FrameContext},
         character::{
             AssetReport, CharacterAdapter, cli_body_asset_override, cli_clips_asset_override,
+            motion::AnimationInput,
         },
         paint::{BrushSheet, DabBatch, DynamicDabField, TERRAIN_DAB_COUNT, WorldRenderFrame},
         physics::PhysicsState,
         render::{
-            DEPTH_FORMAT, DabRenderer, FinishRenderer, SceneTarget, ShadowRenderer, SkyRenderer,
-            TerrainRenderer, TerrainSurfaceData, WorldRenderer,
+            DEPTH_FORMAT, DabRenderer, FigureRenderer, FinishRenderer, SceneTarget, ShadowRenderer,
+            SkyRenderer, TerrainRenderer, TerrainSurfaceData, WorldRenderer,
         },
         runtime::WorldRuntime,
         world::WorldFrame,
@@ -73,6 +76,7 @@ pub(crate) struct State {
     pub(super) shadow_renderer: ShadowRenderer,
     pub(super) terrain_renderer: TerrainRenderer,
     pub(super) world_renderer: WorldRenderer,
+    pub(super) figure_renderer: FigureRenderer,
     pub(super) sky_renderer: SkyRenderer,
     pub(super) physics: PhysicsState,
     pub(super) replay: InputReplay,
@@ -136,7 +140,7 @@ impl State {
         );
         let asset_report = AssetReport::load_default(cli_body_asset_override());
         let clips_report = AssetReport::load_clips(cli_clips_asset_override());
-        let character = CharacterAdapter::from_asset_reports(&asset_report, &clips_report);
+        let mut character = CharacterAdapter::from_asset_reports(&asset_report, &clips_report);
         let dynamic_dabs = DynamicDabField::new_with_counts(
             world_definition.generation(),
             quality.dynamic_leaf_count,
@@ -252,6 +256,12 @@ impl State {
             dab_batch.append_layer(layer.kind(), layer.dabs().iter().copied());
         }
         let physics = PhysicsState::new(world_definition, physics_packet);
+        character.update(build_animation_input(
+            physics.snapshot(),
+            physics.locomotion_snapshot(),
+            1.0 / 60.0,
+            Vec3::Z,
+        ));
         // The view starts behind the wanderer, facing the way he faces.
         let mut camera_follow = CameraFollow::new();
         camera_follow.face(physics.snapshot().heading_yaw);
@@ -263,8 +273,15 @@ impl State {
             DEPTH_FORMAT,
             &camera_bind_group_layout,
             world_render_packet,
-            character.clone(),
-            physics.snapshot(),
+            &character,
+        );
+        let figure_renderer = FigureRenderer::new(
+            &device,
+            &queue,
+            format,
+            DEPTH_FORMAT,
+            &camera_bind_group_layout,
+            &crate::engine::character::figure::palette_uniform(),
         );
         let terrain_surface_data = TerrainSurfaceData::upload(
             &device,
@@ -364,6 +381,7 @@ impl State {
             shadow_renderer,
             terrain_renderer,
             world_renderer,
+            figure_renderer,
             sky_renderer,
             physics,
             replay: InputReplay::new(),
@@ -437,10 +455,10 @@ impl State {
                 .determinant()
         );
         println!(
-            "Controls: WASD or arrows move (camera-relative), Shift run, Alt or CapsLock walk, Space jump, F or RMB strafe, LMB drag look, wheel zoom, Backquote debug keys, Escape close"
+            "Controls: WASD or arrows move (camera-relative), Shift sprint while held, Alt walk while held, Q cycles run/walk/sprint, Space jump, F or RMB strafe, LMB drag look, wheel zoom, K follow/free camera, P replay, Backquote debug keys, Escape close"
         );
         println!(
-            "Debug keys (after Backquote): 1/2/3 clear, +/- zoom, P replay, K follow camera, U mutate Dab, B atlas, C copy debug, 4 raw/finish, 5 depth, L shadow, R/H/G/T channels"
+            "Debug keys (after Backquote): 1/2/3 clear, +/- zoom, U mutate Dab, B atlas, C copy debug, 4 raw/finish, 5 depth, L shadow, R/H/G/T channels"
         );
         println!(
             "Body asset report: {} (use --body-asset <path> for an override)",
@@ -552,5 +570,32 @@ impl State {
             position.z,
             self.clear.name
         )
+    }
+}
+
+pub(crate) fn build_animation_input(
+    snapshot: crate::engine::physics::PlayerSnapshot,
+    locomotion: crate::engine::physics::LocomotionSnapshot,
+    dt: f32,
+    camera_direction: Vec3,
+) -> AnimationInput {
+    AnimationInput {
+        dt,
+        speed: snapshot.speed,
+        velocity: snapshot.velocity,
+        heading_yaw: snapshot.heading_yaw,
+        grounded: snapshot.grounded,
+        sprinting: locomotion.sprint,
+        walking: locomotion.walk,
+        strafe: locomotion.strafe,
+        intent_magnitude: locomotion.intent_magnitude,
+        intent_yaw: locomotion.intent_yaw,
+        move_angle: locomotion.move_angle,
+        turn_rate: locomotion.turn_rate,
+        forward_acceleration: locomotion.forward_acceleration,
+        jump_pressed: locomotion.jump_started,
+        camera_direction,
+        ground_point: snapshot.ground_point,
+        fixed_steps: snapshot.fixed_steps,
     }
 }

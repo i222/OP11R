@@ -36,6 +36,15 @@ pub(crate) fn update(state: &mut State) -> Instant {
         state.physics.camera_colliders(),
         state.frame.dt,
     );
+    let camera_direction =
+        (state.frame.camera.target - state.frame.camera.position()).normalize_or_zero();
+    let player = state.physics.snapshot();
+    state.character.update(super::state::build_animation_input(
+        player,
+        state.physics.locomotion_snapshot(),
+        state.frame.dt,
+        camera_direction,
+    ));
     let camera_position = state.frame.camera.position();
     state.world_runtime.update(WorldFrame::new(
         state.frame.dt,
@@ -43,6 +52,15 @@ pub(crate) fn update(state: &mut State) -> Instant {
         camera_position,
         state.physics.snapshot().ground_point,
     ));
+    let surface = state.world_runtime.surface_raster();
+    state
+        .character
+        .paint(camera_position, &|xz| surface.height_at(xz));
+    state.figure_renderer.update(
+        &state.device,
+        &state.queue,
+        state.character.painted_vertices(),
+    );
     let representation_revision = state.world_runtime.representation_lod().revision();
     state.world_renderer.update_representation_lod(
         &state.queue,
@@ -69,8 +87,7 @@ pub(crate) fn update(state: &mut State) -> Instant {
         .update_dynamic(&state.device, &state.queue, dynamic_dabs);
     state
         .world_renderer
-        .update_debug(&state.queue, state.physics.snapshot());
-    let pinned_dab = state.world_renderer.pinned_dab(state.physics.snapshot());
+        .update_debug(&state.queue, &state.character);
     let ring_cells = state.world_runtime.ground_ring_cells();
     state.dab_renderer.update_ring(
         &state.device,
@@ -80,7 +97,7 @@ pub(crate) fn update(state: &mut State) -> Instant {
     );
     state
         .dab_renderer
-        .update_character(&state.queue, pinned_dab);
+        .update_character(&state.queue, state.character.character_dabs());
     if state.displayed_runtime_debug.is_empty()
         || state.last_fps_display_update.elapsed() >= Duration::from_millis(250)
     {

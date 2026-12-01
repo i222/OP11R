@@ -125,6 +125,10 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
                 &mut _figure_shadow_pass,
                 state.shadow_renderer.shadow_camera_bind_group(),
             );
+            state.figure_renderer.render_shadow(
+                &mut _figure_shadow_pass,
+                state.shadow_renderer.shadow_camera_bind_group(),
+            );
         }
     }
 
@@ -157,6 +161,9 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
             .render(&mut _render_pass, &state.camera_bind_group);
         state
             .world_renderer
+            .render(&mut _render_pass, &state.camera_bind_group);
+        state
+            .figure_renderer
             .render(&mut _render_pass, &state.camera_bind_group);
         state
             .dab_renderer

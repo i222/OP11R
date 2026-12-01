@@ -32,37 +32,36 @@ pub struct AnimationClip {
 }
 
 impl AnimationClip {
-    pub fn load_idle(path: &Path, joint_names: &[String]) -> Result<Self, String> {
-        Self::load_named(path, joint_names, "Idle")
-    }
-
-    pub fn load_walk(path: &Path, joint_names: &[String]) -> Result<Self, String> {
-        Self::load_named(path, joint_names, "Walk")
-    }
-
-    pub fn load_run(path: &Path, joint_names: &[String]) -> Result<Self, String> {
-        Self::load_named(path, joint_names, "Run")
-    }
-
-    fn load_named(
-        path: &Path,
-        joint_names: &[String],
-        requested_name: &str,
-    ) -> Result<Self, String> {
+    /// Loads every animation from the clips GLB in one pass.
+    pub fn load_all(path: &Path, joint_names: &[String]) -> Result<HashMap<String, Self>, String> {
         let (document, buffers, _) =
             gltf::import(path).map_err(|error| format!("clips import failed: {error}"))?;
-        let animation = document
-            .animations()
-            .find(|animation| animation.name() == Some(requested_name))
-            .ok_or_else(|| format!("clips GLB contains no {requested_name} animation"))?;
-
         let joint_indices = joint_names
             .iter()
             .enumerate()
             .map(|(index, name)| (name.as_str(), index))
             .collect::<HashMap<_, _>>();
+        let mut clips = HashMap::new();
+        for animation in document.animations() {
+            let clip = Self::from_animation(animation, &buffers, &joint_indices, joint_names);
+            if clip.duration > 0.0 {
+                clips.insert(clip.name.clone(), clip);
+            }
+        }
+        if clips.is_empty() {
+            return Err("clips GLB contains no animation time ranges".to_owned());
+        }
+        Ok(clips)
+    }
+
+    fn from_animation(
+        animation: gltf::Animation<'_>,
+        buffers: &[gltf::buffer::Data],
+        joint_indices: &HashMap<&str, usize>,
+        joint_names: &[String],
+    ) -> Self {
         let mut clip = Self {
-            name: animation.name().unwrap_or(requested_name).to_owned(),
+            name: animation.name().unwrap_or("unnamed").to_owned(),
             duration: 0.0,
             root_stride: 0.0,
             root_joint: 0,
@@ -121,9 +120,6 @@ impl AnimationClip {
             }
         }
 
-        if clip.duration <= 0.0 {
-            return Err(format!("animation {} has no time range", clip.name));
-        }
         let root_index = joint_names
             .iter()
             .position(|name| {
@@ -141,24 +137,32 @@ impl AnimationClip {
             let last = keys.1.1;
             clip.root_stride = Vec2::new(last.x - first.x, last.z - first.z).length();
         }
-        Ok(clip)
-    }
-
-    pub fn label(&self) -> &str {
-        &self.name
+        clip
     }
 
     pub fn sample(&self, joint_index: usize, bind: LocalTransform, time: f32) -> LocalTransform {
-        let tracks = &self.tracks[joint_index];
-        let mut translation = sample_vec3(&tracks.translations, bind.translation, time);
+        let mut transform = self.sample_raw(joint_index, bind, time);
         if joint_index == self.root_joint {
             // Rapier owns world translation. Keep pelvis bounce, but do not
             // apply the clip's horizontal root motion a second time.
-            translation.x = bind.translation.x;
-            translation.z = bind.translation.z;
+            transform.translation.x = bind.translation.x;
+            transform.translation.z = bind.translation.z;
         }
+        transform
+    }
+
+    /// Samples a local transform including the clip root's horizontal tracks.
+    /// Root tracks are used by the animator for visual-root extraction; normal
+    /// skinning uses [`Self::sample`] so the physics body remains authoritative.
+    pub fn sample_raw(
+        &self,
+        joint_index: usize,
+        bind: LocalTransform,
+        time: f32,
+    ) -> LocalTransform {
+        let tracks = &self.tracks[joint_index];
         LocalTransform {
-            translation,
+            translation: sample_vec3(&tracks.translations, bind.translation, time),
             rotation: sample_quat(&tracks.rotations, bind.rotation, time),
             scale: sample_vec3(&tracks.scales, bind.scale, time),
         }
@@ -172,9 +176,36 @@ impl AnimationClip {
         self.root_stride
     }
 
-    pub fn time_for_distance(&self, distance: f32, stride_length: f32) -> f32 {
-        (distance / stride_length.max(0.001)).rem_euclid(1.0) * self.duration
+    pub fn root_translation(&self, time: f32) -> Vec3 {
+        let tracks = &self.tracks[self.root_joint];
+        sample_vec3(&tracks.translations, Vec3::ZERO, time)
     }
+
+    pub fn root_rotation(&self, time: f32) -> Quat {
+        let tracks = &self.tracks[self.root_joint];
+        sample_quat(&tracks.rotations, Quat::IDENTITY, time)
+    }
+
+    pub fn root_motion(&self, from: f32, to: f32) -> (Vec3, f32) {
+        let from_translation = self.root_translation(from);
+        let to_translation = self.root_translation(to);
+        let from_yaw = yaw_from_rotation(self.root_rotation(from));
+        let to_yaw = yaw_from_rotation(self.root_rotation(to));
+        (
+            to_translation - from_translation,
+            angle_wrap(to_yaw - from_yaw),
+        )
+    }
+}
+
+fn yaw_from_rotation(rotation: Quat) -> f32 {
+    let rotation = rotation.normalize();
+    (2.0 * (rotation.w * rotation.y + rotation.x * rotation.z))
+        .atan2(1.0 - 2.0 * (rotation.y * rotation.y + rotation.x * rotation.x))
+}
+
+fn angle_wrap(angle: f32) -> f32 {
+    angle.sin().atan2(angle.cos())
 }
 
 fn sample_vec3(keys: &[(f32, Vec3)], fallback: Vec3, time: f32) -> Vec3 {

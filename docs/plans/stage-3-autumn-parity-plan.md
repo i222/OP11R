@@ -1,8 +1,8 @@
 # Stage 3 — Autumn Parity Plan
 
-Status: the decisions in section 7 are settled, and Milestone M1 is implemented
-(see its status note in section 5). M0 baseline work and the golden RNG dumps are
-still open.
+Status: the decisions in section 7 are settled. Milestones M1, M2 and M3 are
+implemented in code (see their status notes in section 5), with the manual macOS
+checks still open. M0 baseline work and the golden RNG dumps are still open.
 
 Scope: the Autumn wood only. The reference is the original Oil Paint web project
 (`scene=autumn`). It is read-only and never vendored here. Files are cited by
@@ -71,7 +71,10 @@ Verdict legend: **Ready** present; **Tune** present, parameters differ; **Port**
 new code on the existing toolkit; **Spike** prove on macOS first; **Dep** needs a
 new crate; **Budget** works, cost must be measured.
 
-| Area | Original | Ours now | Verdict |
+The third column is the baseline at the start of Stage 3. Section 5 records what
+each milestone changed since then.
+
+| Area | Original | Ours at the start of Stage 3 | Verdict |
 |---|---|---|---|
 | Dab renderer (lie / camera-facing, pixel clamps) | `src/oilpaint/dabs.js` | `shaders/dab.wgsl`, `src/engine/render/dabs.rs` | Ready |
 | Brush marks (8 cells) | `src/oilpaint/brush.js` | `src/engine/paint/brush.rs`, same generator | Ready |
@@ -109,6 +112,15 @@ new crate; **Budget** works, cost must be measured.
 - **Tree colliders.** The Stage 2 change in `src/worlds/autumn/mod.rs` gives every
   tree inside the physics extent a collider. The original gives a cylinder only to
   near trees with `wayDist < 60`. D4 decides whether to revert this.
+- **Sun direction.** The reference uses one sun, `normalize(-0.44, 0.5, -0.75)`, for
+  the sky, the wanderer and the shade map. Ours uses three. The sky
+  (`src/engine/render/sky.rs`) and the wanderer (`palette::sun()`) use the reference
+  value. The terrain's diffuse light and the haze use `(-0.35, 0.82, 0.42)` from
+  `WorldRenderFrame::from_world` (`src/engine/paint/render_frame.rs`). The tree and
+  wanderer shadow maps are lit from `(-20, 28, 18)` (`light_view_projection` in
+  `src/engine/render/shadow.rs`). So the wanderer is shaded from one side while his
+  cast shadow falls as if lit from another. M3 does not change the world's light;
+  M5 aligns the shade map and the terrain with the reference sun.
 - **Haze density** was lowered at the user's request (0.0075 against the reference
   0.0105). It stays unless D5 changes it.
 - **Tree positions** come from `SeedStream` and related hashes, not from the
@@ -218,7 +230,8 @@ a comment that names the reference file.
 
 ### 4.7 Light, haze, finish (`src/oilpaint/common.js`, `shade.js`, `finish.js`)
 
-- Sun: normalize(−0.44, 0.5, −0.75), the same as ours.
+- Sun: normalize(−0.44, 0.5, −0.75). The sky and the wanderer use it; the terrain,
+  the haze and the shadow maps do not (section 3, "Sun direction").
 - Haze: colour (0.6, 0.6, 0.67); sun colour (1.0, 0.89, 0.62); density 0.0105;
   glow (0.1, 0.08, 0.02).
 - Shade map: 4096×2560 over ±165×±104 m, centre (0, 11, −8), sun camera 400 m back,
@@ -287,6 +300,26 @@ left-mouse drag provides look and right mouse provides strafe without pointer lo
 
 ### M2 — Locomotion animation (L)
 
+Status: CPU clip library (33 clips), reference state modes, 8-way blends, phase
+matching, root-track extraction, posture correction and foot IK are implemented.
+Stride is measured from the feet, so playback matches the clip at run and sprint
+(Sprint loop 3.96 m; a 1.30 m fallback had made Sprint play about 3× fast).
+Planted feet pin where they land, at their own height, and release with an
+eased pull. Relaxed hands blend the TPose and Idle finger rotations, and arm
+clearance uses a rest-derived minimum with a damped push, as the reference does.
+Gait selection follows the user's review: Q cycles run, walk and sprint (run by
+default), replacing the walk toggle. Holding Alt walks and holding Shift sprints,
+and either hold overrides the cycle while it is down. CapsLock is not used:
+winit 0.30 on macOS does not deliver its presses to the application, so the
+original toggle could never fire there. The cycle steps on the press and ignores
+key repeat.
+The automated gates pass: transition log, planted-foot slide 0.00 cm for walk,
+run and sprint, playback rate, finger count, and a per-frame pose bound. Manual
+macOS visual verification remains pending. The painted wanderer is M3 (see
+below). Not ported: the anymove page's finger blend (its hand clip is not
+vendored), and the reference's slope tilt and pelvis drop, so planted feet keep
+their landing height on uneven ground.
+
 - Port the clip-driven state machine from `src/figure/player.js` and
   `src/figure/animator.js`: modes move, start, stop, turn, jump, air, land and idle
   extra; an 8-way blend chosen by strafe angle; root motion from clip root tracks;
@@ -299,13 +332,22 @@ left-mouse drag provides look and right mouse provides strafe without pointer lo
 
 ### M3 — Wanderer painting (L)
 
+Status: implemented in code, automated checks pass. Open: the manual macOS visual
+review against the reference views `start`, `close` and `back`. The body, hat and
+cloak are three-tone triangles (`shaders/figure.wgsl`) and replace the debug mesh;
+the orange pinned marker and the ground ring stay. Pins, hat and cloak are dabs.
+Moved to M5: the figure shade map and glaze, and the tree shade term (`sunAt`) on
+the wanderer's paint. Deviations: `docs/technical/character-paint.md`.
+
 - Replace the debug triangles with dabs: body pins (520 / 230 / 70 / 50), hat (460),
   cloak (19×14 CPU cloth with DROP 0.088 and STEP 1/120), cloak dabs, and the
   `DAY` palettes.
-- Figure shade map and glaze.
-- Exit: pins stay within 2 cm of their skin point over a walk cycle (automated).
-  Cloak stays bounded (no NaN, velocity capped). Visual review against the
-  reference views `start`, `close` and `back`.
+- Figure shade map and glaze: moved to M5, with the sun shade map.
+- Exit: pins stay within 2 cm of the painted body over a walk (automated: a pin test
+  at mid-stride). Cloak stays bounded (automated: finite, above ground, within 2 m
+  of its collar). There is no explicit velocity clamp: the step cap (six steps a
+  frame) and a reset when the collar jumps more than 2 m bound the cloth. Visual
+  review against the reference views `start`, `close` and `back` (manual).
 
 ### M4 — World composition and painting (L)
 

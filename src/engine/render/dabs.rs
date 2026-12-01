@@ -8,6 +8,10 @@ use crate::{
     },
 };
 
+/// Most dabs the wanderer may put down in one frame: his pins, hat and cloak together. Any past this are dropped and
+/// counted in the upload report.
+const CHARACTER_DAB_CAPACITY: usize = 2048;
+
 pub struct DabRenderer {
     pipeline: wgpu::RenderPipeline,
     ring_pipeline: wgpu::RenderPipeline,
@@ -15,6 +19,7 @@ pub struct DabRenderer {
     dynamic_instance_buffer: wgpu::Buffer,
     ring_instance_buffer: wgpu::Buffer,
     character_instance_buffer: wgpu::Buffer,
+    character_gpu: Vec<DabGpu>,
     instance_count: u32,
     dynamic_instance_count: u32,
     ring_instance_count: u32,
@@ -213,7 +218,7 @@ impl DabRenderer {
         });
         let character_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("stage-10-character-dab-instances"),
-            size: std::mem::size_of::<DabGpu>() as u64,
+            size: (CHARACTER_DAB_CAPACITY * std::mem::size_of::<DabGpu>()) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -231,6 +236,7 @@ impl DabRenderer {
             dynamic_instance_buffer,
             ring_instance_buffer,
             character_instance_buffer,
+            character_gpu: Vec::with_capacity(CHARACTER_DAB_CAPACITY),
             instance_count: gpu_instances.len() as u32,
             dynamic_instance_count: 0,
             ring_instance_count: 0,
@@ -381,25 +387,26 @@ impl DabRenderer {
         }
     }
 
-    pub fn update_character(
-        &mut self,
-        queue: &wgpu::Queue,
-        dab: Option<Dab>,
-    ) -> DynamicUploadReport {
-        let requested = usize::from(dab.is_some());
-        self.character_instance_count = requested as u32;
-        if let Some(dab) = dab {
-            let instance = DabGpu::from_dab(dab);
+    /// Uploads the wanderer's dabs for this frame, in the order they are laid. Past `CHARACTER_DAB_CAPACITY` the rest
+    /// are dropped and reported.
+    pub fn update_character(&mut self, queue: &wgpu::Queue, dabs: &[Dab]) -> DynamicUploadReport {
+        let requested = dabs.len();
+        let uploaded = requested.min(CHARACTER_DAB_CAPACITY);
+        self.character_instance_count = uploaded as u32;
+        if uploaded > 0 {
+            self.character_gpu.clear();
+            self.character_gpu
+                .extend(dabs[..uploaded].iter().map(|dab| DabGpu::from_dab(*dab)));
             queue.write_buffer(
                 &self.character_instance_buffer,
                 0,
-                bytemuck::bytes_of(&instance),
+                bytemuck::cast_slice(&self.character_gpu),
             );
         }
         DynamicUploadReport {
             requested,
-            uploaded: requested,
-            dropped: 0,
+            uploaded,
+            dropped: requested - uploaded,
         }
     }
 

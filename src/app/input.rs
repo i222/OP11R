@@ -3,7 +3,8 @@
 //! This module translates native window events into changes to the shared
 //! application state. Movement keys go to physics first, as in the reference.
 //! Debug keys are routed only while the Backquote debug layer is on, so the
-//! original letters (A, D, F, S, W) always move the wanderer.
+//! original letters (A, D, F, S, W) always move the wanderer. K (follow/free
+//! camera) and P (scripted replay) are main keys, as in Stage 2.
 
 use crate::{
     app::config::ClearPreset,
@@ -44,6 +45,16 @@ pub(crate) fn handle_window_event(
                     state.debug_keys = !state.debug_keys;
                     redraw_with_title(state, window);
                 }
+                PhysicalKey::Code(KeyCode::KeyK) => {
+                    state
+                        .camera_follow
+                        .toggle(state.physics.snapshot().heading_yaw);
+                    window.request_redraw();
+                }
+                PhysicalKey::Code(KeyCode::KeyP) => {
+                    state.replay.start(&mut state.physics);
+                    window.request_redraw();
+                }
                 _ if !state.debug_keys => {}
                 PhysicalKey::Code(KeyCode::Digit1) => {
                     state.set_clear(ClearPreset::WARM);
@@ -68,16 +79,6 @@ pub(crate) fn handle_window_event(
                 PhysicalKey::Code(KeyCode::KeyC) => {
                     diagnostics::copy_runtime_debug(state);
                     redraw_with_title(state, window);
-                }
-                PhysicalKey::Code(KeyCode::KeyP) => {
-                    state.replay.start(&mut state.physics);
-                    window.request_redraw();
-                }
-                PhysicalKey::Code(KeyCode::KeyK) => {
-                    state
-                        .camera_follow
-                        .toggle(state.physics.snapshot().heading_yaw);
-                    window.request_redraw();
                 }
                 PhysicalKey::Code(KeyCode::KeyU) => {
                     state.mutate_selected_dab();

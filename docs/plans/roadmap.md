@@ -49,8 +49,8 @@ dab material/impasto, palette and lighting, haze/sky/shadows/finish, character
 presentation, and camera behavior. Pixel parity is not promised.
 
 Detailed plan: [Stage 3 Autumn parity plan](stage-3-autumn-parity-plan.md).
-Milestone M1 (mechanics and collisions) is implemented; its manual macOS check is
-still open.
+Milestones M1 (mechanics and collisions), M2 (locomotion) and M3 (the painted
+wanderer) are implemented; their manual macOS checks are still open.
 
 ## After Stage 3
 

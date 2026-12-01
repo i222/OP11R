@@ -4,6 +4,7 @@
 
 pub(crate) mod dabs;
 pub(crate) mod depth;
+pub(crate) mod figure;
 pub(crate) mod finish;
 pub(crate) mod scene_target;
 pub(crate) mod shadow;
@@ -13,6 +14,7 @@ pub(crate) mod terrain_mesh;
 pub(crate) mod world;
 
 pub(crate) use dabs::DabRenderer;
+pub(crate) use figure::FigureRenderer;
 pub(crate) use finish::FinishRenderer;
 pub(crate) use shadow::ShadowRenderer;
 pub(crate) use sky::SkyRenderer;

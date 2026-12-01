@@ -36,10 +36,11 @@ worlds::autumn::AutumnWorldBuilder
 4. `PhysicsState` consumes the terrain and collider packet; it remains the
    authority for player position, velocity, and grounded state.
 5. The character adapter probes GLB assets and selects a hydrated asset or a
-   diagnostic placeholder fallback.
-6. Each frame runs replay/physics, camera constraints, `WorldRuntime`, dynamic
-   dabs, shared frame uploads, shadow/scene/finish/UI passes, optional capture,
-   and presentation in that order.
+   diagnostic placeholder fallback. With a hydrated body, it builds the painted
+   wanderer (`FigurePaint`); a missing joint or mesh falls back to the debug body.
+6. Each frame runs replay/physics, camera constraints, the character pose and
+   paint, `WorldRuntime`, dynamic dabs, shared frame uploads, shadow/scene/finish/UI
+   passes, optional capture, and presentation in that order.
 
 ## Module ownership
 
@@ -77,10 +78,11 @@ native input
   → replay and Rapier physics
   → character pose and camera constraints
   → WorldRuntime LOD/ring update
-  → dynamic dab update and buffer uploads
+  → wanderer paint (triangles and dabs, on the terrain height)
+  → dynamic, ring, and character dab uploads; figure triangle upload
   → shared camera/world-frame upload
-  → tree shadow pass → figure shadow pass
-  → sky/terrain/world/dab scene pass
+  → tree shadow pass → figure shadow pass (ring and wanderer triangles)
+  → sky/terrain/world/figure/dab scene pass
   → finish pass
   → egui UI pass
   → optional PNG readback and runtime report
@@ -95,4 +97,7 @@ native input
 - Dabs remain in world space; orbiting the camera does not regenerate placement.
 - Haze is a parameterized render contract and can be disabled by a world config.
 - Missing hydrated character assets produce a visible diagnostic fallback.
+- The wanderer is repainted every frame from the pose that moves his skin. Each
+  vertex and dab carries a bind-pose point through his joints. Only the cloth,
+  the hat's attachment and the clock carry over between frames.
 - Controls, replay, diagnostics, screenshots, and clean shutdown remain stable.

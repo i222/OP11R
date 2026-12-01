@@ -27,6 +27,8 @@ this repository, not the reference project's browser source.
   visibility, render layers, and collider authority;
 - `src/engine/contracts/packets.rs` — CPU render/physics packets and stable
   geometry/dab ranges;
+- `src/engine/contracts/figure.rs` — the wanderer's vertex and palette uniform
+  layouts, shared with `shaders/figure.wgsl`;
 - `src/engine/world/` — world definitions/configuration, deterministic noise,
   and seed domains;
 - `src/engine/world_source.rs` — `WorldSource`, `WorldBuildOutput`, and build stages;
@@ -35,15 +37,19 @@ this repository, not the reference project's browser source.
   representatives and GPU ring inputs;
 - `src/engine/runtime/representation_lod.rs` — near/middle/far weights and
   hysteresis;
-- `src/engine/character/` — GLB probing, skinning, animation, and the
-  placeholder character bridge;
+- `src/engine/character/` — GLB probing, all-clip CPU playback, the reference
+  locomotion state machine, phase-matched blends, root-track extraction,
+  posture/foot IK, skinning, and the placeholder character bridge;
+- `src/engine/character/figure/` — the painted wanderer: body triangles, hat,
+  cloth, pins, card dabs, and the `DAY` palettes (see
+  [character paint](character-paint.md));
 - `src/engine/camera/` — orbit and follow camera services;
 - `src/engine/physics/` — Rapier adapter, the kinematic character controller,
   locomotion rules, trunk colliders, and camera obstruction;
 - `src/engine/paint/` — brush atlas, dab data, dynamic dab effects, and shared
   render frame;
 - `src/engine/render/` — terrain mesh/targets and terrain, world, dab, sky,
-  shadow, and finish GPU adapters.
+  shadow, figure, and finish GPU adapters.
 
 ## Autumn world content
 
@@ -57,5 +63,6 @@ Stage 2.5 module migration.
 
 ## Shaders
 
-`shaders/` contains the WGSL passes for dabs, terrain, grid, sky, shadows, and
-finish. Shader source is included at compile time from renderer modules.
+`shaders/` contains the WGSL passes for dabs, terrain, grid, sky, shadows, the
+painted wanderer (`figure.wgsl`), and finish. Shader source is included at compile
+time from renderer modules.

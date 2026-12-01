@@ -1,10 +1,15 @@
 use std::{f32::consts::TAU, path::Path};
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 
 use crate::{
     engine::character::asset_probe::AssetReport,
-    engine::character::skin::CharacterSkin,
+    engine::character::{
+        figure::{FigurePaint, PaintedFigure},
+        motion::{AnimationFrame, AnimationInput, LocomotionAnimator},
+        skin::{CharacterPose, CharacterSkin, FootLockState},
+    },
+    engine::contracts::figure::FigureVertex,
     engine::contracts::grid::GridVertex,
     engine::paint::{Dab, DabDynamics, DabSemantics},
     engine::physics::movement,
@@ -19,6 +24,22 @@ pub struct CharacterAdapter {
     fallback_reason: String,
     mesh_vertices: Option<Vec<GridVertex>>,
     skinned_mesh: Option<CharacterSkin>,
+    /// The painter, when the body has what the paint needs. While it is set, the body is drawn by the figure pass.
+    figure_paint: Option<FigurePaint>,
+    /// This frame's painted triangles and dabs.
+    painted: PaintedFigure,
+    /// This frame's dabs for the dab pass: the painted ones, then the pinned marker.
+    dabs: Vec<Dab>,
+    animator: LocomotionAnimator,
+    input: AnimationInput,
+    frame: AnimationFrame,
+    pose: Option<CharacterPose>,
+    foot_locks: FootLockState,
+    visual_root_offset: Vec3,
+    visual_heading_offset: f32,
+    previous_root_clip: Option<String>,
+    previous_frame_label: String,
+    blend_elapsed: f32,
 }
 
 impl CharacterAdapter {
@@ -62,11 +83,30 @@ impl CharacterAdapter {
                 format!("GLB is not hydrated ({})", body.status),
             )
         };
+        let animator = skinned_mesh
+            .as_ref()
+            .map(|mesh| LocomotionAnimator::new(mesh.motion_metrics()))
+            .unwrap_or_else(LocomotionAnimator::new_for_tests);
+        let frame = animator.last_frame().clone();
+        let figure_paint = skinned_mesh.as_ref().and_then(FigurePaint::new);
         Self {
             source,
             fallback_reason,
             mesh_vertices,
             skinned_mesh,
+            figure_paint,
+            painted: PaintedFigure::default(),
+            dabs: Vec::new(),
+            animator,
+            input: AnimationInput::default(),
+            frame,
+            pose: None,
+            foot_locks: FootLockState::default(),
+            visual_root_offset: Vec3::ZERO,
+            visual_heading_offset: 0.0,
+            previous_root_clip: None,
+            previous_frame_label: "Idle".to_owned(),
+            blend_elapsed: 0.0,
         }
     }
 
@@ -79,10 +119,12 @@ impl CharacterAdapter {
     }
 
     pub fn motion_summary(&self) -> String {
-        self.skinned_mesh
+        let summary = self
+            .skinned_mesh
             .as_ref()
             .map(CharacterSkin::motion_summary)
-            .unwrap_or_else(|| "unavailable".to_owned())
+            .unwrap_or_else(|| "unavailable".to_owned());
+        format!("{summary} state={}", self.animator.label())
     }
 
     pub fn marker_label(&self) -> &str {
@@ -92,11 +134,79 @@ impl CharacterAdapter {
             .unwrap_or("-")
     }
 
-    pub fn pinned_dab(&self, snapshot: PlayerSnapshot, animation_distance: f32) -> Option<Dab> {
+    pub fn update(&mut self, input: AnimationInput) {
+        self.input = input;
+        self.frame = self.animator.update(input);
+        let previous_pose = self.pose.take();
+        self.pose = self.skinned_mesh.as_ref().map(|skin| {
+            let pose = skin.evaluate_pose(input, &self.frame, &mut self.foot_locks);
+            if self.previous_frame_label == self.frame.label {
+                self.blend_elapsed += input.dt.max(0.0);
+            } else {
+                self.previous_frame_label = self.frame.label.clone();
+                self.blend_elapsed = 0.0;
+            }
+            if let Some(request) = &self.frame.root_motion {
+                if self.previous_root_clip.as_deref() != Some(request.clip.as_str()) {
+                    self.visual_root_offset = Vec3::ZERO;
+                }
+                self.previous_root_clip = Some(request.clip.clone());
+                self.visual_root_offset += glam::Mat4::from_rotation_y(input.heading_yaw)
+                    .transform_vector3(pose.root_motion);
+                self.visual_heading_offset += pose.root_yaw;
+            } else {
+                self.previous_root_clip = None;
+                self.visual_root_offset = self
+                    .visual_root_offset
+                    .lerp(Vec3::ZERO, (input.dt * 8.0).clamp(0.0, 1.0));
+                self.visual_heading_offset *= 1.0 - (input.dt * 8.0).clamp(0.0, 1.0);
+            }
+            let amount = if self.frame.blend_seconds > 0.0 {
+                (self.blend_elapsed / self.frame.blend_seconds).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            previous_pose
+                .as_ref()
+                .map(|previous| pose.blend_from(previous, amount))
+                .unwrap_or(pose)
+        });
+    }
+
+    /// Paints the wanderer for this frame, as seen from `camera`, standing on the ground `ground` gives the height of.
+    /// The triangles and dabs are then read with `painted_vertices` and `character_dabs`.
+    pub fn paint(&mut self, camera: Vec3, ground: &dyn Fn(Vec2) -> f32) {
+        let input = self.visual_input();
+        self.painted.vertices.clear();
+        self.painted.dabs.clear();
+        if let (Some(paint), Some(skin), Some(pose)) = (
+            self.figure_paint.as_mut(),
+            self.skinned_mesh.as_ref(),
+            self.pose.as_ref(),
+        ) {
+            paint.update(skin, pose, input, camera, ground, &mut self.painted);
+        }
+        let marker = self.pinned_dab();
+        self.dabs.clear();
+        self.dabs.extend_from_slice(&self.painted.dabs);
+        self.dabs.extend(marker);
+    }
+
+    /// This frame's painted triangles for the figure pass and its cast shadow.
+    pub fn painted_vertices(&self) -> &[FigureVertex] {
+        &self.painted.vertices
+    }
+
+    /// This frame's dabs for the dab pass: the painted ones, then the pinned marker.
+    pub fn character_dabs(&self) -> &[Dab] {
+        &self.dabs
+    }
+
+    pub fn pinned_dab(&self) -> Option<Dab> {
         let skinned_mesh = self.skinned_mesh.as_ref()?;
-        let running = snapshot.sprinting && horizontal_speed(snapshot) > 0.05;
-        let position = skinned_mesh.marker_position(snapshot, animation_distance, running);
-        let forward = movement::forward_xz(snapshot.heading_yaw);
+        let pose = self.pose.as_ref()?;
+        let position = skinned_mesh.marker_position_for_pose(pose, self.visual_input());
+        let forward = movement::forward_xz(self.input.heading_yaw);
         let direction = Vec3::new(forward.x, 0.0, forward.y);
         Some(Dab {
             position,
@@ -118,35 +228,23 @@ impl CharacterAdapter {
         })
     }
 
-    pub fn animation_state(&self, snapshot: PlayerSnapshot) -> &'static str {
+    pub fn animation_state(&self) -> &str {
         if self.skinned_mesh.is_none() {
             return self.source;
         }
-        if horizontal_speed(snapshot) > 0.05 {
-            if snapshot.backward {
-                if snapshot.sprinting {
-                    "backward-fallback-run"
-                } else {
-                    "backward-fallback-walk"
-                }
-            } else if snapshot.sprinting {
-                "run"
-            } else {
-                "walk"
-            }
-        } else {
-            "idle"
-        }
+        self.animator.label()
     }
 
-    pub fn debug_vertices(
-        &self,
-        snapshot: PlayerSnapshot,
-        animation_distance: f32,
-    ) -> Vec<GridVertex> {
-        if let Some(skinned_mesh) = &self.skinned_mesh {
-            let running = snapshot.sprinting && horizontal_speed(snapshot) > 0.05;
-            let mut vertices = skinned_mesh.mesh_vertices(snapshot, animation_distance, running);
+    /// The debug geometry for the world pass: the raw body in its pose and the ground ring. Once the figure is painted
+    /// the body is drawn by the figure pass instead, so only the ring is left here.
+    pub fn debug_vertices(&self) -> Vec<GridVertex> {
+        let snapshot = self.snapshot();
+        if let (Some(skinned_mesh), Some(pose)) = (&self.skinned_mesh, &self.pose) {
+            let mut vertices = if self.figure_paint.is_some() {
+                Vec::with_capacity(DEBUG_RING_SEGMENTS * 6)
+            } else {
+                skinned_mesh.mesh_vertices_for_pose(pose, self.visual_input())
+            };
             push_player_ring(&mut vertices, snapshot);
             return vertices;
         }
@@ -155,10 +253,57 @@ impl CharacterAdapter {
         }
         placeholder_vertices(snapshot)
     }
-}
 
-fn horizontal_speed(snapshot: PlayerSnapshot) -> f32 {
-    Vec3::new(snapshot.velocity.x, 0.0, snapshot.velocity.z).length()
+    pub fn animation_frame(&self) -> &AnimationFrame {
+        &self.frame
+    }
+
+    pub fn pose(&self) -> Option<&CharacterPose> {
+        self.pose.as_ref()
+    }
+
+    pub fn root_motion_label(&self) -> String {
+        self.pose
+            .as_ref()
+            .map(|pose| {
+                format!(
+                    "delta=({:.3},{:.3},{:.3}) yaw={:.3} visual=({:.3},{:.3},{:.3})",
+                    pose.root_motion.x,
+                    pose.root_motion.y,
+                    pose.root_motion.z,
+                    pose.root_yaw,
+                    self.visual_root_offset.x,
+                    self.visual_root_offset.y,
+                    self.visual_root_offset.z
+                )
+            })
+            .unwrap_or_else(|| "unavailable".to_owned())
+    }
+
+    fn visual_input(&self) -> AnimationInput {
+        let mut input = self.input;
+        input.ground_point += self.visual_root_offset;
+        input.heading_yaw += self.visual_heading_offset;
+        input
+    }
+
+    fn snapshot(&self) -> PlayerSnapshot {
+        PlayerSnapshot {
+            position: self.input.ground_point + Vec3::Y * (PLAYER_HEIGHT * 0.5),
+            velocity: self.input.velocity,
+            speed: self.input.speed,
+            heading_yaw: self.input.heading_yaw,
+            ground_point: self.input.ground_point,
+            ray_length: PLAYER_HEIGHT * 0.5,
+            grounded: self.input.grounded,
+            sprinting: self.input.sprinting,
+            backward: self
+                .input
+                .intent_yaw
+                .is_some_and(|yaw| (yaw - self.input.heading_yaw).cos() < 0.0),
+            fixed_steps: self.input.fixed_steps,
+        }
+    }
 }
 
 fn load_static_mesh(path: &Path) -> Result<Vec<GridVertex>, String> {

@@ -107,10 +107,7 @@ pub(crate) fn draw(state: &mut State, window: &Window) -> UiFrame {
                             state.character.source_label(),
                             state.character.fallback_reason()
                         ));
-                        ui.small(format!(
-                            "Locomotion: {}",
-                            state.character.animation_state(state.physics.snapshot())
-                        ));
+                        ui.small(format!("Locomotion: {}", state.character.animation_state()));
                         ui.small(format!(
                             "Pinned dab: {} · follows current pose",
                             state.character.marker_label()
@@ -189,10 +186,7 @@ pub(crate) fn draw(state: &mut State, window: &Window) -> UiFrame {
                         );
                     })
                     .body(|ui| {
-                        ui.small(format!(
-                            "Locomotion: {}",
-                            state.character.animation_state(state.physics.snapshot())
-                        ));
+                        ui.small(format!("Locomotion: {}", state.character.animation_state()));
                         controls::shortcut_line(
                             ui,
                             &[
@@ -206,12 +200,9 @@ pub(crate) fn draw(state: &mut State, window: &Window) -> UiFrame {
                             ],
                             "move, camera-relative ·",
                         );
-                        controls::shortcut_line(ui, &[("Shift", true)], "run ·");
-                        controls::shortcut_line(
-                            ui,
-                            &[("Alt", true), ("/", false), ("CapsLock", true)],
-                            "walk ·",
-                        );
+                        controls::shortcut_line(ui, &[("Shift", true)], "sprint while held ·");
+                        controls::shortcut_line(ui, &[("Alt", true)], "walk while held ·");
+                        controls::shortcut_line(ui, &[("Q", true)], "cycle run / walk / sprint ·");
                         controls::shortcut_line(ui, &[("Space", true)], "jump ·");
                         controls::shortcut_line(
                             ui,
@@ -220,6 +211,8 @@ pub(crate) fn draw(state: &mut State, window: &Window) -> UiFrame {
                         );
                         controls::shortcut_line(ui, &[("LMB drag", true)], "look ·");
                         controls::shortcut_line(ui, &[("wheel", true)], "zoom ·");
+                        controls::shortcut_line(ui, &[("K", true)], "free/follow camera ·");
+                        controls::shortcut_line(ui, &[("P", true)], "scripted replay ·");
                         controls::shortcut_line(ui, &[("`", true)], "debug keys");
                         if state.debug_keys {
                             controls::shortcut_line(
@@ -238,8 +231,6 @@ pub(crate) fn draw(state: &mut State, window: &Window) -> UiFrame {
                                 &[("+", true), ("/", false), ("-", true)],
                                 "zoom ·",
                             );
-                            controls::shortcut_line(ui, &[("K", true)], "free/follow camera ·");
-                            controls::shortcut_line(ui, &[("P", true)], "restart scripted route ·");
                             controls::shortcut_line(ui, &[("U", true)], "mutate selected dab ·");
                             controls::shortcut_line(ui, &[("C", true)], "copy runtime debug");
                             controls::shortcut_line(ui, &[("4", true)], "raw/finish ·");

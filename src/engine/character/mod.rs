@@ -3,6 +3,8 @@
 pub(crate) mod adapter;
 pub(crate) mod animation;
 pub(crate) mod asset_probe;
+pub(crate) mod figure;
+pub(crate) mod motion;
 pub(crate) mod skin;
 
 pub(crate) use adapter::CharacterAdapter;

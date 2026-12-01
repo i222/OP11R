@@ -1,15 +1,9 @@
 //! Engine-owned world GPU adapter.
 
-use glam::Vec3;
-
 use crate::{
     engine::character::CharacterAdapter,
     engine::contracts::grid::GridVertex,
-    engine::{
-        contracts::packets::{GeometryRange, RepresentationRenderPacket, WorldRenderPacket},
-        paint::Dab,
-        physics::PlayerSnapshot,
-    },
+    engine::contracts::packets::{GeometryRange, RepresentationRenderPacket, WorldRenderPacket},
 };
 use wgpu::util::DeviceExt;
 
@@ -22,9 +16,6 @@ pub struct WorldRenderer {
     representation_revision: u64,
     debug_vertex_buffer: wgpu::Buffer,
     debug_vertex_count: u32,
-    character: CharacterAdapter,
-    animation_distance: f32,
-    previous_player_position: Option<Vec3>,
 }
 
 impl WorldRenderer {
@@ -34,8 +25,7 @@ impl WorldRenderer {
         depth_format: wgpu::TextureFormat,
         camera_bind_group_layout: &wgpu::BindGroupLayout,
         render_packet: &WorldRenderPacket,
-        character: CharacterAdapter,
-        player: PlayerSnapshot,
+        character: &CharacterAdapter,
     ) -> Self {
         let vertices = render_packet.geometry_vertices();
         let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -43,7 +33,7 @@ impl WorldRenderer {
             contents: bytemuck::cast_slice(vertices),
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
-        let debug_vertices = character.debug_vertices(player, 0.0);
+        let debug_vertices = character.debug_vertices();
         let debug_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("stage-10-physics-debug-vertices"),
             contents: bytemuck::cast_slice(&debug_vertices),
@@ -80,26 +70,16 @@ impl WorldRenderer {
             representation_revision: 0,
             debug_vertex_buffer,
             debug_vertex_count: debug_vertices.len() as u32,
-            character,
-            animation_distance: 0.0,
-            previous_player_position: Some(player.position),
         }
     }
 
-    pub fn update_debug(&mut self, queue: &wgpu::Queue, player: PlayerSnapshot) {
-        self.advance_animation_distance(player);
-        let vertices = self
-            .character
-            .debug_vertices(player, self.animation_distance);
+    pub fn update_debug(&mut self, queue: &wgpu::Queue, character: &CharacterAdapter) {
+        let vertices = character.debug_vertices();
         queue.write_buffer(
             &self.debug_vertex_buffer,
             0,
             bytemuck::cast_slice(&vertices),
         );
-    }
-
-    pub fn pinned_dab(&self, player: PlayerSnapshot) -> Option<Dab> {
-        self.character.pinned_dab(player, self.animation_distance)
     }
 
     /// Applies the shared representation fade to the tree geometry buffer.
@@ -147,18 +127,6 @@ impl WorldRenderer {
             );
         }
         self.representation_revision = revision;
-    }
-
-    fn advance_animation_distance(&mut self, player: PlayerSnapshot) {
-        let Some(previous_position) = self.previous_player_position.replace(player.position) else {
-            return;
-        };
-        let delta = player.position - previous_position;
-        if delta.length_squared() > 1.0 {
-            self.animation_distance = 0.0;
-            return;
-        }
-        self.animation_distance += Vec3::new(delta.x, 0.0, delta.z).length();
     }
 
     pub fn render<'a>(

@@ -21,7 +21,7 @@ use crate::{
     },
     engine::physics::{
         controller,
-        locomotion::{Control, Locomotion},
+        locomotion::{Control, Locomotion, LocomotionSnapshot},
     },
     engine::world::{WorldDefinition, config::WorldConfig},
 };
@@ -68,6 +68,34 @@ impl PlayerSnapshot {
     }
 }
 
+/// The Q gait cycle: run is the default, then walk, then sprint.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum GaitMode {
+    #[default]
+    Run,
+    Walk,
+    Sprint,
+}
+
+impl GaitMode {
+    fn next(self) -> Self {
+        match self {
+            Self::Run => Self::Walk,
+            Self::Walk => Self::Sprint,
+            Self::Sprint => Self::Run,
+        }
+    }
+
+    /// The walk and sprint requests for one step. Holding Alt walks and holding Shift
+    /// sprints, and either hold overrides the cycle while it is down. Walk still beats
+    /// sprint when both are held, as the controller has always done.
+    fn flags(self, walk_held: bool, sprint_held: bool) -> (bool, bool) {
+        let walk = walk_held || (!sprint_held && self == Self::Walk);
+        let sprint = sprint_held || (!walk_held && self == Self::Sprint);
+        (walk, sprint)
+    }
+}
+
 /// Held keys and toggles that feed the player controls.
 #[derive(Clone, Copy, Debug, Default)]
 struct Keys {
@@ -77,7 +105,8 @@ struct Keys {
     right: bool,
     sprint: bool,
     walk_held: bool,
-    walk_toggle: bool,
+    gait: GaitMode,
+    gait_held: bool,
     strafe_key: bool,
     strafe_mouse: bool,
     jump_held: bool,
@@ -185,8 +214,8 @@ impl PhysicsState {
     /// Routes a key press or release. Returns `false` for keys that belong to
     /// the rest of the application.
     ///
-    /// Movement follows the reference: WASD and the arrows move camera-relative,
-    /// Shift sprints, Alt or CapsLock walks, F strafes, and Space jumps.
+    /// WASD and the arrows move camera-relative, Shift sprints and Alt walks while
+    /// held, Q cycles run, walk and sprint, F strafes, and Space jumps.
     pub fn set_key(&mut self, key: PhysicalKey, pressed: bool) -> bool {
         let PhysicalKey::Code(code) = key else {
             return false;
@@ -216,10 +245,12 @@ impl PhysicsState {
                 self.keys.walk_held = pressed;
                 false
             }
-            KeyCode::CapsLock => {
-                if pressed {
-                    self.keys.walk_toggle = !self.keys.walk_toggle;
+            KeyCode::KeyQ => {
+                // Step the cycle on the press, not on key repeat while it is held.
+                if pressed && !self.keys.gait_held {
+                    self.keys.gait = self.keys.gait.next();
                 }
+                self.keys.gait_held = pressed;
                 false
             }
             KeyCode::KeyF => {
@@ -285,6 +316,16 @@ impl PhysicsState {
         self.snapshot
     }
 
+    /// Plain locomotion telemetry for the character animator.  This keeps the
+    /// animation boundary independent from the Rapier world and its handles.
+    pub fn locomotion_snapshot(&self) -> LocomotionSnapshot {
+        let mut telemetry = self.locomotion.animation_snapshot();
+        let (walk, sprint) = self.gait_flags();
+        telemetry.walk = walk;
+        telemetry.sprint = sprint;
+        telemetry
+    }
+
     pub fn collider_count(&self) -> usize {
         self.world.colliders.len()
     }
@@ -300,11 +341,17 @@ impl PhysicsState {
         );
     }
 
+    /// Walk and sprint requests for this step, from the held keys and the gait cycle.
+    fn gait_flags(&self) -> (bool, bool) {
+        self.keys.gait.flags(self.keys.walk_held, self.keys.sprint)
+    }
+
     fn control(&mut self) -> Control {
+        let (walk, sprint) = self.gait_flags();
         Control {
             move_input: self.move_input,
-            sprint: self.keys.sprint,
-            walk: self.keys.walk_held != self.keys.walk_toggle,
+            sprint,
+            walk,
             strafe: self.keys.strafe_key || self.keys.strafe_mouse,
             jump: std::mem::take(&mut self.keys.jump_pressed),
         }
@@ -555,6 +602,47 @@ mod tests {
 
     fn horizontal_distance(position: Vec3, from: Vec2) -> f32 {
         Vec2::new(position.x, position.z).distance(from)
+    }
+
+    #[test]
+    fn q_cycles_run_walk_and_sprint_and_holds_override() {
+        let (mut physics, _) = tree_world();
+        // (walk, sprint) as the controller and the animator see them.
+        let gait = |physics: &PhysicsState| {
+            let telemetry = physics.locomotion_snapshot();
+            (telemetry.walk, telemetry.sprint)
+        };
+        let press = |physics: &mut PhysicsState, code: KeyCode, pressed: bool| {
+            physics.set_key(PhysicalKey::Code(code), pressed);
+        };
+        assert_eq!(gait(&physics), (false, false), "run is the default");
+        press(&mut physics, KeyCode::KeyQ, true);
+        assert_eq!(gait(&physics), (true, false), "Q goes to walk");
+        press(&mut physics, KeyCode::KeyQ, true);
+        assert_eq!(gait(&physics), (true, false), "key repeat does not cycle");
+        press(&mut physics, KeyCode::KeyQ, false);
+        assert_eq!(gait(&physics), (true, false), "releasing Q does not cycle");
+        press(&mut physics, KeyCode::ShiftLeft, true);
+        assert_eq!(
+            gait(&physics),
+            (false, true),
+            "held Shift sprints over walk"
+        );
+        press(&mut physics, KeyCode::ShiftLeft, false);
+        assert_eq!(gait(&physics), (true, false), "walk resumes after Shift");
+        press(&mut physics, KeyCode::KeyQ, true);
+        assert_eq!(
+            gait(&physics),
+            (false, true),
+            "the next press goes to sprint"
+        );
+        press(&mut physics, KeyCode::KeyQ, false);
+        press(&mut physics, KeyCode::AltLeft, true);
+        assert_eq!(gait(&physics), (true, false), "held Alt walks over sprint");
+        press(&mut physics, KeyCode::AltLeft, false);
+        assert_eq!(gait(&physics), (false, true), "sprint resumes after Alt");
+        press(&mut physics, KeyCode::KeyQ, true);
+        assert_eq!(gait(&physics), (false, false), "the cycle returns to run");
     }
 
     #[test]

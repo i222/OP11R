@@ -4,8 +4,10 @@
 
 The only required external runtime files are the character GLBs:
 
-- `assets/figure/starter-man.glb` — body mesh, skin, and skeleton;
-- `assets/figure/starter-man-clips.glb` — Idle, Walk, and Run clips.
+- `assets/figure/starter-man.glb` — body mesh, skin, skeleton, and the mesh and
+  material names the painter groups by (suit, skin, shoes, hair, eyes);
+- `assets/figure/starter-man-clips.glb` — the 33 animation clips for the
+  reference state modes (move, start, stop, turn, jump, air, land and idle).
 
 Both files are tracked with Git LFS. A checkout without hydrated LFS content
 may contain a text pointer. The application reports the status and uses a

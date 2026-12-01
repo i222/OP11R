@@ -64,8 +64,13 @@ material parity в этот срез не входят.
 Stage 3 приближает Autumn wood к оригинальному Oil Paint project. Milestone M1
 (механика и коллизии) реализован: kinematic character controller, правила
 locomotion эталона, trunk colliders для ближних деревьев, follow-камера эталона
-и привязки управления эталона. Ручная проверка на macOS и pointer-lock spike
-ещё открыты.
+и привязки управления эталона. M2 добавляет reference clip state machine,
+8-way blend space, phase-matched CPU playback, root-track extraction, posture
+correction (корпус, голова, расслабленные кисти, зазор локтей) и planted-foot
+IK. M3 рисует персонажа: тело, шляпа и плащ сделаны трёхтоновыми мазками, а
+пины, шляпа и плащ — dab-ами, которые следуют за его костями. Собственная тень
+персонажа и тень деревьев на нём придут с M5. Ручные проверки на macOS для M1–M3
+и pointer-lock spike ещё открыты.
 
 Подробный план: [Stage 3 Autumn parity plan](docs/plans/stage-3-autumn-parity-plan.md).
 
@@ -151,14 +156,16 @@ cargo run --release -- \
 
 ## Управление
 
-Основное управление (привязки эталона):
+Основное управление (привязки эталона, плюс клавиши камеры и replay из Stage 2):
 
 - `W` / `A` / `S` / `D` или стрелки — движение относительно камеры;
-- `Shift` — бег; `Alt` или `CapsLock` (переключатель) — ходьба;
+- `Shift` — спринт, пока удерживается; `Alt` — ходьба, пока удерживается; `Q` — переключает бег, ходьбу и спринт по кругу (по умолчанию бег);
 - `Space` — прыжок;
 - `F` или правая кнопка мыши — стрейф;
 - drag ЛКМ — взгляд мышью: камера поворачивается вслед за мышью;
 - wheel — приближение и отдаление;
+- `K` — камера follow / free; в free-режиме drag вращает камеру, wheel приближает и отдаляет;
+- `P` — scripted replay;
 - `Backquote` — включить или выключить debug-клавиши;
 - `Escape` — закрыть окно.
 
@@ -166,8 +173,6 @@ Debug-клавиши, работают после `Backquote`:
 
 - `1` / `2` / `3` — clear preset: warm / cool / dark;
 - `+` / `-` — zoom;
-- `K` — free / follow camera; в free-режиме drag вращает камеру, wheel приближает и отдаляет;
-- `P` — scripted replay;
 - `U` — изменить выбранный dab;
 - `4` — raw scene / finish pass;
 - `5` — depth/world-position debug;
@@ -185,14 +190,21 @@ Debug-клавиши, работают после `Backquote`:
 
 ```text
 src/main.rs
-├── world/config, terrain, trees and ground
-├── physics, movement and camera
-├── character and GLB asset probe
-├── dab/world/terrain/shadow/finish renderers
-└── egui diagnostics and screenshot capture
+├── app/
+│   ├── lifecycle и input
+│   ├── CPU/runtime update
+│   ├── render/UI composition
+│   └── diagnostics и capture
+├── engine/
+│   ├── contracts и packets
+│   ├── runtime/LOD/rings
+│   ├── camera/physics/paint
+│   └── GPU renderer adapters
+└── worlds/autumn/
+    └── CPU-only генерация Autumn
 
 shaders/
-└── WGSL passes for dabs, terrain, sky, shadows, grid and finish
+└── WGSL-проходы для dabs, terrain, sky, shadows, grid и finish
 ```
 
 Основные зависимости:
@@ -215,12 +227,16 @@ shaders/
 - `artifacts/` — локальные screenshots и runtime reports с timestamp;
 - `tmp/` — локальные временные данные.
 
-## Ограничения Stage 1
+## Текущие ограничения
 
 - поддерживается один Autumn slice;
 - приложение рассчитано на native desktop, web-версия не поддерживается;
 - paint mode для пользователя отсутствует: dabs генерируются сценой;
-- character skinning и полноценная анимационная parity находятся в работе;
+- персонаж нарисован, но его собственная тень, тень деревьев на нём и визуальная
+  сверка с эталоном ещё в работе;
+- свет рельефа, дымка и тени деревьев используют другое направление солнца, чем
+  небо и персонаж, поэтому его освещение и тень не совпадают;
+- полноценная visual animation parity находится в работе;
 - visual parity с оригиналом пока не заявляется;
 - взгляд мышью пока работает через drag ЛКМ; pointer lock не реализован;
 - gamepad не поддерживается;

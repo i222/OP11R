@@ -8,6 +8,8 @@ describe the original browser project as if it were part of this repository.
 - [Architecture](architecture.md) — lifecycle, ownership boundaries, and data flow;
 - [Rendering and engine](rendering-and-engine.md) — `wgpu` resources, passes,
   dabs, terrain, shadows, and finish;
+- [Character paint](character-paint.md) — the painted wanderer: triangles, dabs,
+  palettes, budgets, and deviations from the reference;
 - [Component inventory](component-inventory.md) — current Rust modules and shaders;
 - [Assets and provenance](assets-and-inputs.md) — GLB files, Git LFS, and licenses;
 - [Build and validation](build-and-validation.md) — quality gates and native smoke checks.
@@ -23,7 +25,8 @@ The broader project map is the [roadmap](../plans/roadmap.md).
   Vulkan on Linux, and DX12/Vulkan on Windows);
 - CPU math through `glam`;
 - Rapier physics and deterministic input replay;
-- GLB probing, CPU character adaptation, and placeholder fallback;
+- GLB probing, CPU character adaptation, the painted wanderer, and placeholder
+  fallback;
 - egui runtime diagnostics and PNG/runtime-report capture.
 
 ## Stage 2.5 result
