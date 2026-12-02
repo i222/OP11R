@@ -21,7 +21,8 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
     let cpu_frame_start = update::update(state);
     let ui = ui::draw(state, window);
     let full_output = ui.full_output;
-    let capture_requested = ui.capture_requested;
+    let auto_capture_due = state.auto_capture.is_due(Instant::now());
+    let capture_requested = ui.capture_requested || auto_capture_due;
 
     let paint_jobs = state
         .egui_context
@@ -246,7 +247,14 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
             }
         };
     }
+    if auto_capture_due {
+        state.auto_capture.complete();
+    }
     output.present();
+    if state.auto_capture.take_quit() {
+        println!("{}", state.capture_status);
+        return false;
+    }
     let cpu_frame_ms = cpu_frame_start.elapsed().as_secs_f32() * 1000.0;
     let cpu_budget_ms = state.frame_interval.as_secs_f32() * 1000.0;
     state.displayed_cpu_frame_ms = cpu_frame_ms;

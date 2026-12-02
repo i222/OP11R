@@ -13,6 +13,7 @@ use glam::Vec3;
 
 use crate::{
     app::{
+        capture::AutoCapture,
         config::{ClearPreset, StartupConfig, WorldChoice},
         project,
         replay::InputReplay,
@@ -88,6 +89,7 @@ pub(crate) struct State {
     pub(super) capture_status: String,
     pub(super) capture_feedback: Option<&'static str>,
     pub(super) capture_feedback_until: Option<Instant>,
+    pub(super) auto_capture: AutoCapture,
     pub(super) brush_texture_ids: Vec<egui::TextureId>,
     /// Backquote toggles the debug keys. Movement keys always work.
     pub(super) debug_keys: bool,
@@ -398,6 +400,7 @@ impl State {
             capture_status: String::new(),
             capture_feedback: None,
             capture_feedback_until: None,
+            auto_capture: AutoCapture::after(startup.capture_after, Instant::now()),
             brush_texture_ids,
             debug_keys: false,
             show_brush_atlas: false,

@@ -59,6 +59,7 @@ impl StartupDraft {
             quality: self.quality,
             quality_settings: self.quality.settings(),
             show_dialog: false,
+            capture_after: None,
         };
         config.with_quality_settings(self.settings)
     }

@@ -152,6 +152,15 @@ cargo run --release -- \
 
 The shorter `--asset <path>` option can be used as a clips-asset override.
 
+For a one-shot capture, `--capture-after <seconds>` writes one PNG and its runtime
+report to `artifacts/` after that many seconds of run time, then quits. It does not
+open the startup dialog unless `--setup` is also given. A value that is not a finite
+number of at least 0 is ignored, and the application runs normally.
+
+```sh
+cargo run --release -- --no-setup --quality low --resolution 800x500 --capture-after 20
+```
+
 ## Controls
 
 Main controls (the reference bindings, plus the Stage 2 camera and replay keys):

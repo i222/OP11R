@@ -64,6 +64,8 @@ pub struct StartupConfig {
     pub quality: QualityPreset,
     pub quality_settings: QualitySettings,
     pub show_dialog: bool,
+    /// `--capture-after <seconds>`: take one capture (PNG and runtime report) then quit.
+    pub capture_after: Option<f32>,
 }
 
 impl StartupConfig {
@@ -77,6 +79,7 @@ impl StartupConfig {
         let mut setup = false;
         let mut no_setup = false;
         let mut explicit_selection = false;
+        let mut capture_after: Option<f32> = None;
 
         let mut index = 0;
         while index < arguments.len() {
@@ -207,6 +210,15 @@ impl StartupConfig {
                         index += 1;
                     }
                 }
+                "--capture-after" => {
+                    if let Some(value) = arguments.get(index + 1) {
+                        capture_after = value
+                            .parse::<f32>()
+                            .ok()
+                            .filter(|seconds| seconds.is_finite() && *seconds >= 0.0);
+                        index += 1;
+                    }
+                }
                 _ => {}
             }
             index += 1;
@@ -218,7 +230,8 @@ impl StartupConfig {
             resolution,
             quality,
             quality_settings: quality_settings.normalized(),
-            show_dialog: setup || (!no_setup && !explicit_selection),
+            show_dialog: setup || (!no_setup && !explicit_selection && capture_after.is_none()),
+            capture_after,
         }
     }
 
