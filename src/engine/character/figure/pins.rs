@@ -154,9 +154,16 @@ impl PinSet {
         Some(Self { pins })
     }
 
-    /// Lays one dab per pin, where the body is this frame. Pins on the far side of him are left out.
-    pub(super) fn push_dabs(&self, body: &BodyFrame, scale: f32, camera: Vec3, out: &mut Vec<Dab>) {
-        let sun = palette::sun();
+    /// Lays one dab per pin, where the body is this frame, lit by the world's `sun`. Pins on the far
+    /// side of him are left out.
+    pub(super) fn push_dabs(
+        &self,
+        body: &BodyFrame,
+        scale: f32,
+        camera: Vec3,
+        sun: Vec3,
+        out: &mut Vec<Dab>,
+    ) {
         for pin in &self.pins {
             let a = body.corner_point(pin.corner, pin.point);
             // The reference skins the offset points with the same bones: the normal and the stroke come along.

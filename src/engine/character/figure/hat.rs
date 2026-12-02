@@ -99,8 +99,14 @@ impl Hat {
         }
     }
 
-    pub(super) fn push_dabs(&self, hat: Mat4, scale: f32, camera: Vec3, out: &mut Vec<Dab>) {
-        let sun = palette::sun();
+    pub(super) fn push_dabs(
+        &self,
+        hat: Mat4,
+        scale: f32,
+        camera: Vec3,
+        sun: Vec3,
+        out: &mut Vec<Dab>,
+    ) {
         for dab in &self.dabs {
             let position = hat.transform_point3(dab.position);
             let normal = hat.transform_vector3(dab.normal).normalize_or_zero();

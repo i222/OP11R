@@ -111,10 +111,14 @@ impl State {
         startup: StartupConfig,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let quality = startup.quality_settings.normalized();
-        let world_definition = match startup.world {
-            WorldChoice::AutumnTest => worlds::autumn::AutumnWorldBuilder::definition()
-                .with_quality(startup.quality)
-                .with_quality_settings(quality),
+        // The active world supplies its definition and the sun its trees and the wanderer are lit by.
+        let (world_definition, world_sun) = match startup.world {
+            WorldChoice::AutumnTest => (
+                worlds::autumn::AutumnWorldBuilder::definition()
+                    .with_quality(startup.quality)
+                    .with_quality_settings(quality),
+                worlds::autumn::AutumnWorldBuilder::sun(),
+            ),
         };
         let mut last_build_report = None;
         let world_runtime = worlds::autumn::AutumnWorldBuilder::build_runtime(
@@ -140,7 +144,8 @@ impl State {
         );
         let asset_report = AssetReport::load_default(cli_body_asset_override());
         let clips_report = AssetReport::load_clips(cli_clips_asset_override());
-        let mut character = CharacterAdapter::from_asset_reports(&asset_report, &clips_report);
+        let mut character =
+            CharacterAdapter::from_asset_reports(&asset_report, &clips_report, world_sun);
         let dynamic_dabs = DynamicDabField::new_with_counts(
             world_definition.generation(),
             quality.dynamic_leaf_count,
@@ -281,7 +286,7 @@ impl State {
             format,
             DEPTH_FORMAT,
             &camera_bind_group_layout,
-            &crate::engine::character::figure::palette_uniform(),
+            &crate::engine::character::figure::palette_uniform(world_sun),
         );
         let terrain_surface_data = TerrainSurfaceData::upload(
             &device,

@@ -242,10 +242,9 @@ impl Cloak {
         }
     }
 
-    /// One dab on each square of the cloth, laid down the fall of it.
-    pub(super) fn push_dabs(&self, scale: f32, camera: Vec3, out: &mut Vec<Dab>) {
+    /// One dab on each square of the cloth, laid down the fall of it, lit by the world's `sun`.
+    pub(super) fn push_dabs(&self, scale: f32, camera: Vec3, sun: Vec3, out: &mut Vec<Dab>) {
         out.reserve(SQUARES);
-        let sun = palette::sun();
         for j in 0..ROWS - 1 {
             for i in 0..COLS - 1 {
                 let a = i + j * COLS;
@@ -654,7 +653,8 @@ mod tests {
         cloak.push_triangles(&mut vertices);
         assert_eq!(vertices.len(), SQUARES * 6);
         let mut dabs = Vec::new();
-        cloak.push_dabs(1.0, Vec3::new(0.0, 1.5, 5.0), &mut dabs);
+        let sun = Vec3::new(-0.44, 0.5, -0.75).normalize();
+        cloak.push_dabs(1.0, Vec3::new(0.0, 1.5, 5.0), sun, &mut dabs);
         assert_eq!(dabs.len(), SQUARES);
         assert!(dabs.iter().all(|dab| dab.position.is_finite()));
     }

@@ -18,9 +18,9 @@ pub struct WorldConfig {
     pub terrain_cells: usize,
     /// Exact square resolution of the shared CPU/GPU surface raster.
     pub surface_resolution: u32,
-    /// Half-size used by finite static content generators. Keeping this
-    /// separate from the terrain field avoids making the expanded world
-    /// visually sparse while population is still being migrated.
+    /// Half-size used by the finite static content generators (foliage,
+    /// flowers, undergrowth). Keeping this separate from the terrain field
+    /// avoids making the expanded world visually sparse.
     pub content_extent: f32,
     /// Multiplier for static painterly dab budgets.
     pub dab_density: f32,
@@ -67,9 +67,39 @@ impl WorldConfig {
         }
     }
 
+    /// Distance to the way, for the terrain and the path. The reference
+    /// (`src/world/land.js`) measures it only near the start and the clearing
+    /// and uses 99 m elsewhere; the same gate keeps these maps identical.
     pub fn way_distance(self, x: f32, z: f32) -> f32 {
         match self.path_profile {
             PathProfile::LegacySinusoid => (x - self.path_center_x(z)).abs(),
+            PathProfile::ReferenceSpline => {
+                self.terrain_way_distance(f64::from(x), f64::from(z)) as f32
+            }
+        }
+    }
+
+    /// `way_distance` in double precision. The reference's ground height is built from this value,
+    /// so it keeps its precision until the height is stored.
+    pub(crate) fn terrain_way_distance(self, x: f64, z: f64) -> f64 {
+        match self.path_profile {
+            PathProfile::LegacySinusoid => f64::from(self.way_distance(x as f32, z as f32)),
+            PathProfile::ReferenceSpline => {
+                if reference_land_is_near_the_way(x, z) {
+                    reference_way_distance(x, z)
+                } else {
+                    f64::from(REFERENCE_FAR_WAY_DISTANCE)
+                }
+            }
+        }
+    }
+
+    /// The distance to the way, measured everywhere in double precision. The
+    /// forest and its colliders use this: the reference decides membership
+    /// with `wayDist` at every planted point, not only near the way.
+    pub fn forest_way_distance(self, x: f64, z: f64) -> f64 {
+        match self.path_profile {
+            PathProfile::LegacySinusoid => f64::from(self.way_distance(x as f32, z as f32)),
             PathProfile::ReferenceSpline => reference_way_distance(x, z),
         }
     }
@@ -103,12 +133,28 @@ impl WorldConfig {
     }
 
     pub fn clearing_amount(self, x: f32, z: f32) -> f32 {
-        let distance = ((x - self.clearing_x).powi(2) + (z - self.clearing_z).powi(2)).sqrt()
-            + self.map_noise(x * 0.11, z * 0.11) * 3.5;
-        let inner = self.clearing_radius * 0.72;
-        let outer = self.clearing_radius * 1.22;
-        let t = ((distance - inner) / (outer - inner)).clamp(0.0, 1.0);
-        1.0 - t
+        match self.path_profile {
+            PathProfile::LegacySinusoid => {
+                let distance = ((x - self.clearing_x).powi(2) + (z - self.clearing_z).powi(2))
+                    .sqrt()
+                    + self.map_noise(x * 0.11, z * 0.11) * 3.5;
+                let inner = self.clearing_radius * 0.72;
+                let outer = self.clearing_radius * 1.22;
+                let t = ((distance - inner) / (outer - inner)).clamp(0.0, 1.0);
+                1.0 - t
+            }
+            PathProfile::ReferenceSpline => self.clearing_at(f64::from(x), f64::from(z)) as f32,
+        }
+    }
+
+    /// `clearingAt` of the reference (`src/world/land.js`) in double
+    /// precision: 1 inside the clearing, falling to 0 at its edge. Only the
+    /// Autumn profile uses it.
+    pub fn clearing_at(self, x: f64, z: f64) -> f64 {
+        let radius = f64::from(self.clearing_radius);
+        let distance = (x - f64::from(self.clearing_x)).hypot(z - f64::from(self.clearing_z))
+            + world_noise::perlin_f64(x * 0.11, z * 0.11) * 3.5;
+        1.0 - ((distance - radius * 0.72) / (radius * 0.5)).clamp(0.0, 1.0)
     }
 
     pub fn moss_amount(self, x: f32, z: f32) -> f32 {
@@ -200,24 +246,87 @@ fn reference_path_center_x(z: f32) -> f32 {
     REFERENCE_WAY[0].x
 }
 
-fn reference_way_distance(x: f32, z: f32) -> f32 {
-    // The reference samples a Catmull-Rom path densely and measures distance
-    // to those samples. The local tangent approximation keeps the same
-    // surface contract without scanning hundreds of spline samples for every
-    // one-million-texel raster build.
-    let first = REFERENCE_WAY[0];
-    let last = REFERENCE_WAY[REFERENCE_WAY.len() - 1];
-    if z > first.z {
-        return ((x - first.x).powi(2) + (z - first.z).powi(2)).sqrt();
+/// Metres that the reference reports beyond the near land (`src/world/land.js`).
+const REFERENCE_FAR_WAY_DISTANCE: f32 = 99.0;
+
+/// The reference measures the way only near the start and the clearing
+/// (`near` in `src/world/land.js`).
+fn reference_land_is_near_the_way(x: f64, z: f64) -> bool {
+    x.abs() < 60.0 && z > -130.0 && z < 110.0
+}
+
+/// Samples per segment of the reference way (`waySamples` in `src/world/land.js`).
+const REFERENCE_SAMPLES_PER_SEGMENT: usize = 24;
+const REFERENCE_WAY_SAMPLE_COUNT: usize =
+    (REFERENCE_WAY.len() - 1) * REFERENCE_SAMPLES_PER_SEGMENT + 1;
+
+/// The reference way as the polyline that its distance is measured against,
+/// computed at compile time with the same Catmull-Rom steps as `waySamples`.
+const REFERENCE_WAY_SAMPLES: [[f64; 2]; REFERENCE_WAY_SAMPLE_COUNT] = reference_way_samples();
+
+const fn reference_way_point(index: isize) -> [f64; 2] {
+    let last = REFERENCE_WAY.len() as isize - 1;
+    let clamped = (if index < 0 {
+        0
+    } else if index > last {
+        last
+    } else {
+        index
+    }) as usize;
+    [
+        REFERENCE_WAY[clamped].x as f64,
+        REFERENCE_WAY[clamped].z as f64,
+    ]
+}
+
+const fn reference_way_samples() -> [[f64; 2]; REFERENCE_WAY_SAMPLE_COUNT] {
+    let mut samples = [[0.0; 2]; REFERENCE_WAY_SAMPLE_COUNT];
+    let mut segment = 0_isize;
+    while (segment as usize) + 1 < REFERENCE_WAY.len() {
+        let p0 = reference_way_point(segment - 1);
+        let p1 = reference_way_point(segment);
+        let p2 = reference_way_point(segment + 1);
+        let p3 = reference_way_point(segment + 2);
+        let mut step = 0;
+        while step < REFERENCE_SAMPLES_PER_SEGMENT {
+            let t = step as f64 / REFERENCE_SAMPLES_PER_SEGMENT as f64;
+            let index = segment as usize * REFERENCE_SAMPLES_PER_SEGMENT + step;
+            samples[index] = [
+                catmull_rom_f64(p0[0], p1[0], p2[0], p3[0], t),
+                catmull_rom_f64(p0[1], p1[1], p2[1], p3[1], t),
+            ];
+            step += 1;
+        }
+        segment += 1;
     }
-    if z < last.z {
-        return ((x - last.x).powi(2) + (z - last.z).powi(2)).sqrt();
+    let last = reference_way_point(REFERENCE_WAY.len() as isize - 1);
+    samples[REFERENCE_WAY_SAMPLE_COUNT - 1] = last;
+    samples
+}
+
+const fn catmull_rom_f64(a: f64, b: f64, c: f64, d: f64, t: f64) -> f64 {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    0.5 * (2.0 * b
+        + (-a + c) * t
+        + (2.0 * a - 5.0 * b + 4.0 * c - d) * t2
+        + (-a + 3.0 * b - 3.0 * c + d) * t3)
+}
+
+/// `wayDist` of the reference (`src/world/land.js`): the distance in metres
+/// from `(x, z)` to the nearest segment of the sampled way.
+pub(crate) fn reference_way_distance(x: f64, z: f64) -> f64 {
+    let mut best = f64::INFINITY;
+    for pair in REFERENCE_WAY_SAMPLES.windows(2) {
+        let [ax, az] = pair[0];
+        let [bx, bz] = pair[1];
+        let dx = bx - ax;
+        let dz = bz - az;
+        let t = (((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)).clamp(0.0, 1.0);
+        let distance = (x - ax - dx * t).hypot(z - az - dz * t);
+        best = best.min(distance);
     }
-    let center = reference_path_center_x(z);
-    let sample = 0.25;
-    let tangent_x = (reference_path_center_x(z + sample) - reference_path_center_x(z - sample))
-        / (sample * 2.0);
-    (x - center).abs() / (1.0 + tangent_x * tangent_x).sqrt()
+    best
 }
 
 fn catmull_rom(a: f32, b: f32, c: f32, d: f32, t: f32) -> f32 {
@@ -257,9 +366,10 @@ pub const WORLD_CONFIG: WorldConfig = WorldConfig {
 /// Stage 2 Autumn scale, matching the reference land map contract:
 /// `EXTENT=256` and `LAND_RES=1025`.
 ///
-/// The authored content extent intentionally remains at the Stage 1 scale
-/// until the Autumn population/content slice is migrated. The terrain,
-/// raster, camera and physics bounds already have the larger world contract.
+/// The content extent (foliage, flowers, undergrowth) intentionally remains at
+/// the Stage 1 scale until the Autumn floor and sky content is migrated. The
+/// terrain, raster, camera and physics bounds already have the larger world
+/// contract.
 pub const AUTUMN_WORLD_CONFIG: WorldConfig = WorldConfig {
     terrain_extent: 256.0,
     terrain_cells: 256,
@@ -285,7 +395,11 @@ pub const AUTUMN_WORLD_CONFIG: WorldConfig = WorldConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::{AUTUMN_WORLD_CONFIG, PathProfile, WORLD_CONFIG};
+    use super::{
+        AUTUMN_WORLD_CONFIG, PathProfile, REFERENCE_WAY_SAMPLES, WORLD_CONFIG,
+        reference_way_distance,
+    };
+    use crate::engine::world::golden::{CLEARING_AT, WAY_DISTANCE, grid_point};
 
     #[test]
     fn stage1_keeps_the_legacy_path_profile() {
@@ -294,25 +408,59 @@ mod tests {
     }
 
     #[test]
-    fn reference_path_hits_authored_endpoints_and_has_zero_center_distance() {
+    fn reference_path_hits_authored_endpoints() {
         assert_eq!(
             AUTUMN_WORLD_CONFIG.path_profile,
             PathProfile::ReferenceSpline
         );
         assert!((AUTUMN_WORLD_CONFIG.path_center_x(96.0) - 2.0).abs() < 0.000_001);
         assert!((AUTUMN_WORLD_CONFIG.path_center_x(-90.0) - 10.0).abs() < 0.000_001);
-        let center = AUTUMN_WORLD_CONFIG.path_center_x(32.0);
-        assert!(AUTUMN_WORLD_CONFIG.way_distance(center, 32.0) < 0.000_001);
-        assert!(AUTUMN_WORLD_CONFIG.path_amount(center, 32.0) > 0.2);
-        assert!(AUTUMN_WORLD_CONFIG.way_distance(2.0, 110.0) > 10.0);
+    }
+
+    #[test]
+    fn reference_way_is_zero_on_its_own_samples() {
+        let [x, z] = REFERENCE_WAY_SAMPLES[60];
+        assert!(reference_way_distance(x, z) < 1e-12);
+        assert!(AUTUMN_WORLD_CONFIG.way_distance(x as f32, z as f32) < 0.000_001);
+        assert!(AUTUMN_WORLD_CONFIG.path_amount(x as f32, z as f32) > 0.2);
+    }
+
+    #[test]
+    fn terrain_way_distance_is_gated_like_the_reference_land() {
+        // Outside the near land the reference reports 99 m, not the true distance.
+        assert!((AUTUMN_WORLD_CONFIG.way_distance(2.0, 110.0) - 99.0).abs() < 1e-6);
+        // The forest measures the way everywhere: the nearest point is the start (2, 96).
+        assert!((AUTUMN_WORLD_CONFIG.forest_way_distance(2.0, 110.0) - 14.0).abs() < 1e-9);
     }
 
     #[test]
     fn reference_path_distance_is_euclidean_to_the_way() {
-        let config = AUTUMN_WORLD_CONFIG;
-        let center = config.path_center_x(32.0);
+        let [x, z] = REFERENCE_WAY_SAMPLES[60];
+        let offset = reference_way_distance(x + 2.0, z);
+        assert!(offset > 1.0 && offset <= 2.0 + 1e-9);
+    }
 
-        assert!(config.way_distance(center + 2.0, 32.0) > 1.0);
-        assert!(config.way_distance(center, 32.0) < config.way_distance(center + 2.0, 32.0));
+    #[test]
+    fn reference_way_distance_matches_land_js() {
+        for (index, expected) in WAY_DISTANCE.iter().enumerate() {
+            let (x, z) = grid_point(index);
+            let actual = reference_way_distance(x, z);
+            assert!(
+                (actual - expected).abs() < 1e-9,
+                "wayDist at ({x}, {z}) is {actual}, reference {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn reference_clearing_matches_land_js() {
+        for (index, expected) in CLEARING_AT.iter().enumerate() {
+            let (x, z) = grid_point(index);
+            let actual = AUTUMN_WORLD_CONFIG.clearing_at(x, z);
+            assert!(
+                (actual - expected).abs() < 1e-9,
+                "clearingAt at ({x}, {z}) is {actual}, reference {expected}"
+            );
+        }
     }
 }

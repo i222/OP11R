@@ -58,11 +58,6 @@ pub(crate) const CLOAK: Palette = [
 /// Warm light the leaves on the ground throw up into a figure's shade (the reference's `uBounce`).
 pub(crate) const BOUNCE: Vec3 = vec3(0.1, 0.045, 0.0);
 
-/// The low autumn sun the reference lights the wanderer with: `normalize(-0.44, 0.5, -0.75)`.
-pub(crate) fn sun() -> Vec3 {
-    vec3(-0.44, 0.5, -0.75).normalize()
-}
-
 /// How lit a spot with unit normal `normal` is, with no cast shadow (the reference's `clamp(dot * 0.85 + 0.42)`).
 pub(crate) fn lit(normal: Vec3, sun: Vec3) -> f32 {
     (normal.dot(sun) * 0.85 + 0.42).clamp(0.0, 1.0)

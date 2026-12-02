@@ -53,9 +53,16 @@ impl SurfaceField {
             return 0.0;
         }
 
+        self.ground_height(f64::from(position.x), f64::from(position.y)) as f32
+    }
+
+    /// The ground height in double precision, before it is stored as `f32`. The reference computes
+    /// its map in double precision and stores it once, in a `Float32Array`; this is the same single
+    /// rounding.
+    pub fn ground_height(&self, x: f64, z: f64) -> f64 {
         match self.config.path_profile {
-            PathProfile::LegacySinusoid => legacy_height(position),
-            PathProfile::ReferenceSpline => self.reference_height(position),
+            PathProfile::LegacySinusoid => f64::from(legacy_height(Vec2::new(x as f32, z as f32))),
+            PathProfile::ReferenceSpline => self.reference_height(x, z),
         }
     }
 
@@ -85,13 +92,13 @@ impl SurfaceField {
         }
     }
 
-    fn reference_height(&self, position: Vec2) -> f32 {
-        let way_distance = self.config.way_distance(position.x, position.y);
-        let mut height = 2.8
-            * world_noise::perlin(position.x / 74.0 + 3.1, position.y / 74.0 - 1.7)
-            + 1.2 * world_noise::perlin(position.x / 26.0, position.y / 26.0)
-            + 0.3 * world_noise::perlin(position.x / 8.3, position.y / 8.3);
-        height += 5.5 * world_noise::smoothstep(70.0, -110.0, position.y);
+    /// `rawHeight` of the reference (`src/world/land.js`), step for step.
+    fn reference_height(&self, x: f64, z: f64) -> f64 {
+        let way_distance = self.config.terrain_way_distance(x, z);
+        let mut height = 2.8 * world_noise::perlin_f64(x / 74.0 + 3.1, z / 74.0 - 1.7)
+            + 1.2 * world_noise::perlin_f64(x / 26.0, z / 26.0)
+            + 0.3 * world_noise::perlin_f64(x / 8.3, z / 8.3);
+        height += 5.5 * world_noise::smoothstep_f64(70.0, -110.0, z);
         height - 0.28 * (-(way_distance * way_distance) / 3.2).exp()
     }
 
@@ -187,10 +194,13 @@ impl SurfaceRasterBuilder {
         let field = self.field;
         for row in self.next_row..end_row {
             let z = raster_coordinate(row, self.resolution, field.extent);
+            let ground_z = raster_ground_coordinate(row, self.resolution, field.extent);
             for column in 0..self.resolution {
                 let x = raster_coordinate(column, self.resolution, field.extent);
+                let ground_x = raster_ground_coordinate(column, self.resolution, field.extent);
                 let sample = field.sample(Vec2::new(x, z));
-                self.heights.push(sample.position.y);
+                self.heights
+                    .push(field.ground_height(ground_x, ground_z) as f32);
                 self.normals.push(sample.normal.to_array());
                 self.classification_rgba
                     .push(encode_classification(sample.classification));
@@ -280,6 +290,23 @@ impl SurfaceRaster {
         bilinear(&self.heights, self.resolution, x, z)
     }
 
+    /// The reference's `heightAt` (`src/world/land.js`): the same bilinear
+    /// read of the map, with the position clamped to the map's edges, so the
+    /// wood beyond the map keeps the ground of its nearest edge.
+    pub fn clamped_height_at(&self, x: f64, z: f64) -> f64 {
+        let extent = f64::from(self.extent);
+        let last = f64::from(self.resolution - 1);
+        let fx = ((x + extent) / (2.0 * extent) * last).clamp(0.0, last - 0.001);
+        let fz = ((z + extent) / (2.0 * extent) * last).clamp(0.0, last - 0.001);
+        let (column, row) = (fx.floor() as usize, fz.floor() as usize);
+        let (tx, tz) = (fx - column as f64, fz - row as f64);
+        let side = self.resolution as usize;
+        let at = |column: usize, row: usize| f64::from(self.heights[row * side + column]);
+        let (a, b) = (at(column, row), at(column + 1, row));
+        let (c, d) = (at(column, row + 1), at(column + 1, row + 1));
+        (a + (b - a) * tx) * (1.0 - tz) + (c + (d - c) * tx) * tz
+    }
+
     pub fn normal_at(&self, position: Vec2) -> Vec3 {
         if !contains(self.extent, position) {
             return Vec3::Y;
@@ -324,6 +351,13 @@ impl SurfaceRaster {
 
 fn raster_coordinate(index: u32, resolution: u32, extent: f32) -> f32 {
     -extent + index as f32 / (resolution - 1) as f32 * extent * 2.0
+}
+
+/// The same texel position in double precision, with the reference's order of operations
+/// (`-EXTENT + (i / (N - 1)) * 2 * EXTENT` in `prepareLand`), so the heights match its map.
+fn raster_ground_coordinate(index: u32, resolution: u32, extent: f32) -> f64 {
+    let extent = f64::from(extent);
+    -extent + (f64::from(index) / f64::from(resolution - 1)) * 2.0 * extent
 }
 
 fn raster_index(value: f32, extent: f32, resolution: u32) -> f32 {
@@ -497,6 +531,22 @@ mod tests {
         assert_eq!(raster.resolution(), 9);
         assert_eq!(raster.extent(), field.extent);
         assert_eq!(raster.content_extent(), field.content_extent);
+    }
+
+    #[test]
+    fn clamped_height_reads_the_map_and_holds_the_edge_beyond_it() {
+        let raster = SurfaceField::new().rasterize(9);
+        for point in [
+            Vec2::new(-12.5, 7.0),
+            Vec2::new(30.0, -44.0),
+            Vec2::new(0.0, 0.0),
+        ] {
+            let inside = raster.clamped_height_at(f64::from(point.x), f64::from(point.y));
+            assert!((inside - f64::from(raster.height_at(point))).abs() < 1e-5);
+        }
+        let edge = raster.clamped_height_at(f64::from(raster.extent()), 3.0);
+        let beyond = raster.clamped_height_at(10_000.0, 3.0);
+        assert!((edge - beyond).abs() < 1e-3, "{edge} vs {beyond}");
     }
 
     #[test]

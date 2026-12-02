@@ -43,7 +43,9 @@ pub struct CharacterAdapter {
 }
 
 impl CharacterAdapter {
-    pub fn from_asset_reports(body: &AssetReport, clips: &AssetReport) -> Self {
+    /// Builds the character from the body and clip assets. `sun` is the world's sun the figure is
+    /// lit by: the unit direction towards it.
+    pub fn from_asset_reports(body: &AssetReport, clips: &AssetReport, sun: Vec3) -> Self {
         let (skinned_mesh, skin_error) = if body.status == "loaded" && clips.status == "loaded" {
             match CharacterSkin::load(Path::new(&body.source_path), Path::new(&clips.source_path)) {
                 Ok(mesh) => (Some(mesh), None),
@@ -88,7 +90,9 @@ impl CharacterAdapter {
             .map(|mesh| LocomotionAnimator::new(mesh.motion_metrics()))
             .unwrap_or_else(LocomotionAnimator::new_for_tests);
         let frame = animator.last_frame().clone();
-        let figure_paint = skinned_mesh.as_ref().and_then(FigurePaint::new);
+        let figure_paint = skinned_mesh
+            .as_ref()
+            .and_then(|skin| FigurePaint::new(skin, sun));
         Self {
             source,
             fallback_reason,

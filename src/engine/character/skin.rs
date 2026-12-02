@@ -1485,7 +1485,8 @@ mod tests {
     fn scripted_pose_has_no_single_frame_pop() {
         let body = AssetReport::load_default(None);
         let clips = AssetReport::load_clips(None);
-        let mut adapter = CharacterAdapter::from_asset_reports(&body, &clips);
+        let sun = vec3(-0.44, 0.5, -0.75).normalize();
+        let mut adapter = CharacterAdapter::from_asset_reports(&body, &clips, sun);
         assert_eq!(adapter.source_label(), "glb-walk");
         let mut previous = None;
         let mut maximum = 0.0_f32;

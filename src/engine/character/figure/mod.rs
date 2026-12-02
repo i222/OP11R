@@ -29,8 +29,8 @@ use crate::engine::{
 };
 use palette::hash4;
 
-/// The uniform table the figure shader reads: the sun he is lit by, the ground's bounce, and his palettes in slot order.
-pub(crate) fn palette_uniform() -> FigurePaletteUniform {
+/// The uniform table the figure shader reads: the world's `sun` he is lit by, the ground's bounce, and his palettes in slot order.
+pub(crate) fn palette_uniform(sun: Vec3) -> FigurePaletteUniform {
     let mut colours = [[0.0; 4]; PALETTE_COUNT * 3];
     for (slot, palette) in palette::TABLE.iter().enumerate() {
         for (tone, colour) in palette.iter().enumerate() {
@@ -38,7 +38,7 @@ pub(crate) fn palette_uniform() -> FigurePaletteUniform {
         }
     }
     FigurePaletteUniform {
-        sun: palette::sun().extend(0.0).to_array(),
+        sun: sun.extend(0.0).to_array(),
         bounce: palette::BOUNCE.extend(0.0).to_array(),
         colours,
     }
@@ -79,18 +79,22 @@ pub(crate) struct FigurePaint {
     time: f32,
     /// Body metres to world metres. The reference's figure is this much taller than the player.
     scale: f32,
+    /// The unit direction towards the world's sun, which lights every dab he gets.
+    sun: Vec3,
     pins: pins::PinSet,
     hat: hat::Hat,
     cloak: cloak::Cloak,
 }
 
 impl FigurePaint {
-    /// Builds the paint for a body, or `None` when the body lacks a joint or a mesh the paint needs.
-    pub(crate) fn new(skin: &CharacterSkin) -> Option<Self> {
+    /// Builds the paint for a body lit by `sun`, or `None` when the body lacks a joint or a mesh
+    /// the paint needs.
+    pub(crate) fn new(skin: &CharacterSkin, sun: Vec3) -> Option<Self> {
         let scale = skin.scale();
         Some(Self {
             time: 0.0,
             scale,
+            sun,
             pins: pins::PinSet::new(skin)?,
             hat: hat::Hat::new(skin)?,
             cloak: cloak::Cloak::new(skin, scale)?,
@@ -120,10 +124,12 @@ impl FigurePaint {
         self.cloak.push_triangles(&mut out.vertices);
 
         // The reference adds its meshes in this order, so the dabs of later meshes land on top.
-        self.hat.push_dabs(hat, self.scale, camera, &mut out.dabs);
-        self.cloak.push_dabs(self.scale, camera, &mut out.dabs);
+        self.hat
+            .push_dabs(hat, self.scale, camera, self.sun, &mut out.dabs);
+        self.cloak
+            .push_dabs(self.scale, camera, self.sun, &mut out.dabs);
         self.pins
-            .push_dabs(&body, self.scale, camera, &mut out.dabs);
+            .push_dabs(&body, self.scale, camera, self.sun, &mut out.dabs);
     }
 }
 
@@ -278,6 +284,10 @@ mod body_tests {
 
     /// Where the eye stands in these tests: in front of the wanderer, a little above his head.
     const EYE: Vec3 = vec3(0.0, 1.5, -6.0);
+    /// The sun these tests light the figure with: the reference's low sun as a unit direction.
+    fn test_sun() -> Vec3 {
+        vec3(-0.44, 0.5, -0.75).normalize()
+    }
 
     fn load_skin() -> CharacterSkin {
         CharacterSkin::load(
@@ -348,13 +358,13 @@ mod body_tests {
                 "the body has no mesh for {fragment}"
             );
         }
-        assert!(FigurePaint::new(&skin).is_some());
+        assert!(FigurePaint::new(&skin, test_sun()).is_some());
     }
 
     #[test]
     fn one_frame_paints_every_part_of_the_wanderer() {
         let skin = load_skin();
-        let mut paint = FigurePaint::new(&skin).expect("the paint was checked above");
+        let mut paint = FigurePaint::new(&skin, test_sun()).expect("the paint was checked above");
         let (pose, input) = walking(&skin, 10);
         let mut out = PaintedFigure::default();
         paint.update(&skin, &pose, input, EYE, &|_| 0.0, &mut out);
@@ -393,7 +403,7 @@ mod body_tests {
         let mut painted = Vec::new();
         push_body_triangles(&body, &mut painted);
         let mut dabs = Vec::new();
-        pins.push_dabs(&body, skin.scale(), EYE, &mut dabs);
+        pins.push_dabs(&body, skin.scale(), EYE, test_sun(), &mut dabs);
         assert!(dabs.len() > 100, "only {} pins faced the eye", dabs.len());
 
         // Every fifth pin, to keep the search cheap. Each must sit on the painted body, within 2 cm of a corner;
@@ -414,7 +424,8 @@ mod body_tests {
     #[test]
     fn palette_uniform_lays_each_slot_out_as_the_shader_reads_it() {
         // figure.wgsl indexes the table as colours[3 * slot + tone].
-        let uniform = palette_uniform();
+        let sun = test_sun();
+        let uniform = palette_uniform(sun);
         for (slot, palette) in palette::TABLE.iter().enumerate() {
             for (tone, colour) in palette.iter().enumerate() {
                 let stored = uniform.colours[slot * 3 + tone];
@@ -425,7 +436,7 @@ mod body_tests {
                 );
             }
         }
-        assert_eq!(uniform.sun[3], 0.0);
+        assert_eq!(uniform.sun, sun.extend(0.0).to_array());
         assert!((Vec3::from_slice(&uniform.sun[..3]).length() - 1.0).abs() < 1e-6);
     }
 }

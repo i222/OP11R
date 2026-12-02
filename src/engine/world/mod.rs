@@ -11,6 +11,9 @@ pub(crate) mod definition;
 pub(crate) mod noise;
 pub(crate) mod seed;
 
+#[cfg(test)]
+mod golden;
+
 pub(crate) use config::{
     AUTUMN_WORLD_CONFIG, PathProfile, WORLD_CONFIG, WorldConfig, scaled_budget,
 };
