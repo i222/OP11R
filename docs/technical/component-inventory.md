@@ -53,9 +53,19 @@ this repository, not the reference project's browser source.
 
 ## Autumn world content
 
-`src/worlds/autumn/` contains the builder plus tree population/geometry and
-path, tree-floor, foliage, flower, and undergrowth generators. This code owns
-scene-specific content and returns CPU data only.
+`src/worlds/autumn/` contains the builder and the Autumn content:
+
+- the reference wood, ported from `src/world/forest.js` in the reference's
+  draw order: `rng.rs` (the LCG), `forest.rs` (planting), `forest_grow.rs`
+  (trunks, limbs, leaves, bark marks, understorey), and `forest_dabs.rs` (the
+  bark and leaf dabs with their per-tree ranges);
+- the authored Stage 1/2 trees, `tree.rs` and the legacy cluster dabs in
+  `tree_dabs.rs`, used by the `LegacySinusoid` profile (`tree_dabs.rs` also
+  defines the `TreeDabRange` that both profiles use);
+- path, tree-floor, foliage, flower, and undergrowth generators;
+- `golden.rs`, the reference golden values, compiled only for tests.
+
+This code owns scene-specific content and returns CPU data only.
 
 There are no source modules outside `app/`, `engine/`, `worlds/`, and the
 `main.rs` entrypoint. This avoids keeping legacy root aliases alive after the

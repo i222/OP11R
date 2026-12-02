@@ -49,7 +49,10 @@ object ID.
 The CPU surface is sampled once and rasterized into height, normal, and
 classification buffers. Terrain mesh, placement, Rapier terrain, and camera
 ground checks consume that raster or the same source contract. The Autumn
-builder adds path, trees, floor, foliage, flowers, and undergrowth packets.
+builder adds path, trees, floor, foliage, flowers, and undergrowth packets. The
+tree layer holds each tree's bark marks in their own range, so representation LOD
+fades a tree as a unit; the foliage layer holds the reference leaves, with the
+ground foliage appended, and fades them per dab in the shader.
 
 Representation LOD uses stable near/middle/far weights and hysteresis. The
 camera-driven carpet and undergrowth rings are separate replacement coverage;

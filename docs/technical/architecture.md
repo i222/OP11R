@@ -67,9 +67,10 @@ needed.
 
 ### World content
 
-`src/worlds/autumn/` owns tree population, tree geometry, path/floor/foliage/
-flower/undergrowth dabs, and the Autumn builder. It returns CPU data through
-`WorldSource`; it has no `wgpu` or Rapier ownership.
+`src/worlds/autumn/` owns the Autumn builder, the reference wood (planting, growth,
+and bark/leaf dabs), the authored Stage 1/2 trees, and the path/floor/foliage/
+flower/undergrowth dabs. It returns CPU data through `WorldSource`; it has no
+`wgpu` or Rapier ownership.
 
 ## Frame order
 

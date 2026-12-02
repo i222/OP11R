@@ -2,7 +2,10 @@
 
 Status: the decisions in section 7 are settled. Milestones M1, M2 and M3 are
 implemented in code (see their status notes in section 5), with the manual macOS
-checks still open. M0 baseline work and the golden RNG dumps are still open.
+checks still open. M0 is closed: the baseline is recorded and the golden values are
+checked by Rust tests; the reference views and the reference-noise measurement were
+dropped (D8). M4 is in progress: the reference forest is ported and matches the golden
+dump at full density. The user judges the visual match by eye (D8).
 
 Scope: the Autumn wood only. The reference is the original Oil Paint web project
 (`scene=autumn`). It is read-only and never vendored here. Files are cited by
@@ -25,8 +28,8 @@ layers, in priority order:
    cloak.
 
 Pixel identity is not a goal. GPU precision, drivers, Rapier (Rust 0.36 against
-the reference's JS 0.21) and MSAA resolve all differ. Parity is judged with
-side-by-side views and numeric checks (section 6).
+the reference's JS 0.21) and MSAA resolve all differ. The user judges parity by eye,
+and exact formulas, counts and constants are checked analytically (section 6, D8).
 
 Out of scope: the Aurora (night) scene, sound, a browser or WebGPU build, new
 worlds, and any change to the character GLBs in `assets/figure/`.
@@ -101,7 +104,7 @@ each milestone changed since then.
 | Pointer lock | `requestPointerLock` | not used | Spike |
 | Gamepad | sticks, A, L3, LT, d-pad | no gamepad crate in `Cargo.lock` | Dep (`gilrs`, D2) |
 | Noise and RNG | LCG `s = s·1664525 + 1013904223`; Perlin with permutation seed 20261110 | Perlin ported (`src/engine/world/noise.rs`); trees use `SeedStream` (`src/engine/world/seed.rs`, SplitMix) and multiplicative hashes | Port RNG (D6), golden tests |
-| Stills and scripted views | Playwright, clock stepped by hand, named views | PNG capture button and runtime report (`src/app/capture.rs`); no scripted views | Decision D7 |
+| Stills and scripted views | Playwright, clock stepped by hand, named views | PNG capture button, runtime report, and one-shot `--capture-after` (`src/app/capture.rs`); no scripted views | Decision D7 (open) |
 
 ## 3. Deviations already in the tree
 
@@ -113,14 +116,15 @@ each milestone changed since then.
   tree inside the physics extent a collider. The original gives a cylinder only to
   near trees with `wayDist < 60`. D4 decides whether to revert this.
 - **Sun direction.** The reference uses one sun, `normalize(-0.44, 0.5, -0.75)`, for
-  the sky, the wanderer and the shade map. Ours uses three. The sky
-  (`src/engine/render/sky.rs`) and the wanderer (`palette::sun()`) use the reference
-  value. The terrain's diffuse light and the haze use `(-0.35, 0.82, 0.42)` from
-  `WorldRenderFrame::from_world` (`src/engine/paint/render_frame.rs`). The tree and
-  wanderer shadow maps are lit from `(-20, 28, 18)` (`light_view_projection` in
-  `src/engine/render/shadow.rs`). So the wanderer is shaded from one side while his
-  cast shadow falls as if lit from another. M3 does not change the world's light;
-  M5 aligns the shade map and the terrain with the reference sun.
+  the sky, the wanderer and the shade map. Ours has three vectors. The trees and the
+  wanderer read the world's sun (`worlds::autumn::AutumnWorldBuilder::sun()`, given to
+  the character when it is built). The sky (`src/engine/render/sky.rs`) keeps its own
+  copy of the same vector. The terrain's diffuse light and the haze use
+  `(-0.35, 0.82, 0.42)` from `WorldRenderFrame::from_world`
+  (`src/engine/paint/render_frame.rs`). The tree and wanderer shadow maps are lit from
+  `(-20, 28, 18)` (`light_view_projection` in `src/engine/render/shadow.rs`). So the
+  wanderer is shaded from one side while his cast shadow falls as if lit from another.
+  M5 moves all of them to the world's sun, because that changes the picture.
 - **Haze density** was lowered at the user's request (0.0075 against the reference
   0.0105). It stays unless D5 changes it.
 - **Tree positions** come from `SeedStream` and related hashes, not from the
@@ -230,8 +234,8 @@ a comment that names the reference file.
 
 ### 4.7 Light, haze, finish (`src/oilpaint/common.js`, `shade.js`, `finish.js`)
 
-- Sun: normalize(−0.44, 0.5, −0.75). The sky and the wanderer use it; the terrain,
-  the haze and the shadow maps do not (section 3, "Sun direction").
+- Sun: normalize(−0.44, 0.5, −0.75). The trees, the wanderer and the sky use it; the
+  terrain, the haze and the shadow maps do not (section 3, "Sun direction").
 - Haze: colour (0.6, 0.6, 0.67); sun colour (1.0, 0.89, 0.62); density 0.0105;
   glow (0.1, 0.08, 0.02).
 - Shade map: 4096×2560 over ±165×±104 m, centre (0, 11, −8), sun camera 400 m back,
@@ -264,18 +268,22 @@ milestone starts only after the gate passes, or after the user waives it.
 
 ### M0 — Baseline and harness (S)
 
-- Record our baseline: frame time per preset on the target GPU, dab counts per
-  layer, tree counts per tier, shade-map size and memory.
-- Run the reference from a copy under `tmp/` (git-ignored; source stays read-only)
-  with its `tools/shots.mjs` for the 12 named views. This needs Node.js and a
-  Chromium binary (the tool reads `CHROME`), installed by the user or through
-  `playwright-core`. Output goes to `artifacts/parity/reference/`.
+- Record our baseline: frame time per preset, dab counts per layer, tree counts per
+  tier, shade-map size and memory.
+- Reference views: the reference's 12 named views (`tools/shots.mjs`) and the
+  reference-against-reference noise. Dropped (D8). The comparison scripts stay outside
+  the repository (D9).
 - Dump golden values with Node: the first 64 `rng` values for seed 4471, 1024
   `noise` samples, the permutation table, tree count per tier, the first 20 tree
   positions, and leaf dab count per tier.
 - Exit: baseline and golden values recorded. Golden values become Rust test
-  constants. Reference-against-reference noise is measured at two resolutions to
-  set tolerances for M5.
+  constants.
+
+Status: closed. The baseline is recorded (one capture per preset and build, numbers in
+`docs/technical/build-and-validation.md`; its frame times are FIFO presentation
+intervals, not GPU cost). The golden values are Rust test constants, and the generator
+in `tools/golden/` reproduces them byte for byte. The reference views and the noise
+measurement were dropped, so M5 uses analytic checks, not tolerances.
 
 ### M1 — Mechanics and collisions (L)
 
@@ -333,7 +341,7 @@ their landing height on uneven ground.
 ### M3 — Wanderer painting (L)
 
 Status: implemented in code, automated checks pass. Open: the manual macOS visual
-review against the reference views `start`, `close` and `back`. The body, hat and
+review by the user, by eye, against the reference's `start`, `close` and `back` (D8). The body, hat and
 cloak are three-tone triangles (`shaders/figure.wgsl`) and replace the debug mesh;
 the orange pinned marker and the ground ring stay. Pins, hat and cloak are dabs.
 Moved to M5: the figure shade map and glaze, and the tree shade term (`sunAt`) on
@@ -347,7 +355,7 @@ the wanderer's paint. Deviations: `docs/technical/character-paint.md`.
   at mid-stride). Cloak stays bounded (automated: finite, above ground, within 2 m
   of its collar). There is no explicit velocity clamp: the step cap (six steps a
   frame) and a reset when the collar jumps more than 2 m bound the cloth. Visual
-  review against the reference views `start`, `close` and `back` (manual).
+  review by the user, by eye (D8).
 
 ### M4 — World composition and painting (L)
 
@@ -358,8 +366,22 @@ the wanderer's paint. Deviations: `docs/technical/character-paint.md`.
 - Floor: carpet and growth parameters from 4.6. Copy the litter palettes exactly.
   Match understorey counts.
 - Sky strokes (2600).
-- Exit: tree count per tier equals the golden dump. Per-layer totals are within ±5%
-  of the reference-derived totals. Six side-by-side views reviewed.
+- Exit (analytic, D8): tree count per tier equals the golden dump. Per-layer totals are
+  within ±5% of the reference-derived totals. The litter palettes equal the reference's
+  values in a unit test. The user reviews the wood by eye.
+
+Status: in progress. Done in code, and checked against the golden dump at full
+density (`forest_density` and `dab_density` 1.0, High preset): the reference RNG
+and forest loop order (D6); planting (corridor, tiers, species, the landmarks);
+growth (trunk rings and sides, limbs, leaves, bark marks, and the understorey,
+which matches its counts); and the bark and leaf dabs with the reference counts
+per tier, touch sizes, and the per-tree ranges. Tree and leaf colours use the
+reference `paint3` and `jitter` with the sun term only: there are no cast
+shadows, view-dependent backlight, mist, or gust pale-back yet, and the reference
+`lobes` (its shade scene) are not ported.
+Open: floor carpet and growth (4.6), litter palettes, the 2600 sky strokes, the
+±5% check for the floor and sky layers, and the user's visual review. The manual
+macOS run is still to do.
 
 ### M5 — Light, shade, mist and finish (L)
 
@@ -370,8 +392,16 @@ the wanderer's paint. Deviations: `docs/technical/character-paint.md`.
   single-sample depth pass.
 - Sun shafts in `shaders/finish.wgsl`: 22 steps over min(far, 85) m, off on low.
 - Haze per D5.
-- Exit: region luminance and chroma within the tolerances set in M0. No shimmer on a
-  still camera (frame-to-frame difference under a set threshold). Cost recorded.
+- Exit (analytic, D8):
+  - One world sun: the trees, the wanderer, the sky, the terrain and the shade maps read
+    the same vector from the world, checked by a test.
+  - Shade map: 4096×2560 (2048×1280 on low), box ±165×±104 m, bias 0.0009.
+  - Sun shafts: 22 steps over min(far, 85) m, off on low. Finish: varnish 0.22.
+  - Haze at 100 m and 300 m equals the reference formula, checked by a test.
+  - Per-layer dab counts stay within ±5% of the M4 totals.
+  - Cost recorded against the M0 baseline (CPU time per phase; GPU time with M7).
+  - No shimmer check on a still camera. The scene moves by design (wind, dynamic leaves,
+    the wanderer's pose), so a frame-to-frame threshold would not measure shimmer.
 
 ### M6 — Atmosphere and dynamics (M)
 
@@ -394,7 +424,8 @@ the wanderer's paint. Deviations: `docs/technical/character-paint.md`.
 
 ### M8 — Validation and docs (S)
 
-- Side-by-side report under `artifacts/parity/` for the 12 views. Manual macOS
+- Captures for review use `--capture-after`. Side-by-side images of the 12 views are
+  made only on request (D8). Manual macOS
   checklist from `AGENTS.md`. `cargo fmt --check`, `cargo check`,
   `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test`.
 - Keep the Linux and Windows compile paths. macOS-only APIs stay under
@@ -415,20 +446,22 @@ the wanderer's paint. Deviations: `docs/technical/character-paint.md`.
   policy.
 - Character: pin drift, transition table, cloak bounds.
 - Budgets: dab count and shade-map size per preset.
+- World guards (section 9).
 
 ### 6.2 Visual parity
 
-- Views: the reference's named views (`start`, `running`, `stripes`, `birches`,
-  `side`, `low`, `clearing`, `oak`, `close`, `back`, `high`, `ground`).
-- Our app needs the same controls: a fixed clock, a fixed start pose and heading,
-  and scripted input (D7).
-- Metrics per view: mean luminance and chroma in four bands (sky, canopy, ground,
-  figure box), with tolerances set in M0.
-- Human review per milestone, using side-by-side images.
+- Judged by the user, by eye, per milestone (D8). The agent does not capture the
+  reference's views and does not compute image metrics.
+- Our side: one-shot captures with `--capture-after`, for example
+  `--no-setup --quality low --resolution 800x500 --capture-after 20`. Each gives a PNG
+  and a runtime report for the user to look at.
+- Numbers that are not judged by eye are checked analytically in 6.1: counts,
+  constants and formulas.
 
 ### 6.3 Performance
 
-- Target GPU run: a 60 s scripted walk (`start` → `running` → `close`) per preset.
+- Target GPU run: a 60 s walk per preset, driven by hand (a scripted walk needs D7,
+  still open).
   Record frame time p50 and p95, CPU ms by phase, GPU ms when timestamps are
   available, dab counts, and GPU memory for the shade and MSAA targets. Store under
   `artifacts/parity/`.
@@ -441,17 +474,20 @@ character results.
 
 ## 7. Decisions
 
-Answered when Stage 3 started. The option list below is kept for reference.
+D1 to D6 were answered when Stage 3 started. D7 is open. D8 and D9 were settled while
+the plan was revised. The options below are kept for reference.
 
 | ID | Decision |
 |---|---|
 | D1 | Original bindings. Debug keys move behind a Backquote toggle. |
 | D2 | No gamepad in Stage 3. Recorded as a limitation. `gilrs` is not added. |
-| D3 | Performance target is set after the M0 baseline. |
+| D3 | Performance target is set after the M0 baseline. The baseline is recorded (one capture per preset and build; frame times are FIFO intervals). The target waits for GPU timing (M7). |
 | D4 | Reference collider policy: only near trees with `wayDist < 60`, as cylinders. |
 | D5 | Keep the thinner haze (0.0075). Add a switch to the reference density. |
 | D6 | Port the reference RNG and forest loop order. |
-| D7 | Add a dev-only scripted view option (`--view`) and a fixed clock. |
+| D7 | Add a dev-only scripted view option (`--view`) and a fixed clock. Open, and not needed while the reference views are dropped (D8). The one-shot `--capture-after` is in instead. |
+| D8 | The user judges the visual match by eye. The gate is analytic: exact formulas, counts and constants. Reference views, the reference-noise measurement and image metrics are dropped. |
+| D9 | Comparison and capture scripts stay outside the repository, in `tmp/parity-tools/`, with a README. They come back only when the user asks. |
 
 Options as originally asked:
 
@@ -498,7 +534,7 @@ Options as originally asked:
 | R3 | macOS pointer lock through winit `Locked` | Spike: relative deltas, cursor hidden, restored on focus loss. Fallback: RMB look |
 | R4 | Rapier 0.36 KCC differs from the JS 0.21 KCC | Scripted tests per behaviour; tune to tests, not to memory |
 | R5 | Character port is large (animator about 600 lines, player about 380, cloak about 220) | Split into M2 and M3, each with its own gate |
-| R6 | Visual judgement is subjective | Metrics plus human review on fixed views |
+| R6 | Visual judgement is subjective | The user judges by eye (D8); formulas, counts and constants are checked by tests |
 | R7 | Character assets not hydrated | Check before judging character results (`AGENTS.md`) |
 
 ## 9. Module boundaries (proposed)
@@ -514,12 +550,35 @@ adaptation and GPU rendering stay separate.
 - `src/engine/render/`: shade map and MSAA targets (M5). WGSL stays in `shaders/`.
 - `src/app/`: input bindings, dev-only view option if D7 is yes.
 
+### World guards
+
+These hold at every milestone and are checked again when Aurora starts:
+
+- Engine code outside tests does not import `src/worlds/`. Two engine test modules
+  (`engine::contracts::packets` and `engine::runtime::world_runtime`) import the Autumn
+  builder; that is allowed.
+- Known exception, to fix before a second world is added: the Autumn definitions and
+  their config sit in `src/engine/world/` (`definition.rs`, `config.rs`). They move into
+  `src/worlds/autumn/`.
+- The world owns its light. `AutumnWorldBuilder::sun()` is the Autumn sun: the trees and
+  the wanderer read it. M5 makes the sky, the terrain and the shade maps read it too.
+- The synthetic world test (`engine::world_source`, `SceneId::Aurora`) stays green.
+- Platform criterion: a new world is a folder in `src/worlds/` plus a registration in
+  `src/app/`, with no edits in `src/engine/`. This is a direction, not a Stage 3 gate. It
+  is checked when Aurora is added.
+
+Order: Autumn M4 and M5 come first, then Aurora. When Aurora starts, the character is
+checked for Autumn-specific code. It takes its light from the world and its assets from
+the app, and it becomes a module that any world can use.
+
 ## 10. Documentation and repository rules for this stage
 
 - Docs in English. No absolute paths. The reference is cited by its relative path
   inside the reference project.
 - Temporary reference runs go under `tmp/`. Screenshots and reports go under
   `artifacts/`. Neither is committed.
+- Comparison and capture scripts live in `tmp/parity-tools/` (git-ignored), with a
+  README. They are not part of the repository (D9).
 - Control and CLI changes update `README.md` and `README.ru.md` in the same change.
 - New dependencies are justified in `docs/technical/`.
 - Commits and pushes are made by the user, not by the agent.

@@ -71,6 +71,11 @@ brush triangles, and his pins, hat and cloak are dabs that follow his bones. His
 own shade and the tree shade on him come with M5. The manual macOS checks for
 M1–M3 and the pointer-lock spike are still open.
 
+M4 ports the reference forest: its random sequence and planting order, the tree
+growth, and the bark and leaf dabs at the reference's counts per tier. Tests check
+these against the reference's own numbers at full dab density. The floor carpet,
+the litter colours and the 2600 sky strokes are still to come.
+
 Detailed plan: [Stage 3 Autumn parity plan](docs/plans/stage-3-autumn-parity-plan.md).
 
 ## Preview
@@ -229,6 +234,7 @@ See the [technical documentation](docs/technical/README.md) for more detail.
 
 - `src/` — Rust runtime;
 - `shaders/` — WGSL shaders;
+- `tools/golden/` — Node scripts that regenerate the golden test constants; the app does not need them;
 - `assets/` — character assets and attribution;
 - `docs/technical/` — current technical documentation;
 - `artifacts/` — local timestamped screenshots and runtime reports;

@@ -46,9 +46,10 @@ The vertex buffer grows only when a frame has more vertices than it holds.
 
 `shaders/figure.wgsl` is the reference `paint()` for one triangle:
 
-- `lit = clamp(dot(N, SUN) × 0.85 + 0.42, 0, 1)`, with the reference sun
-  `normalize(-0.44, 0.5, -0.75)` (`palette::sun()`). Back faces flip `N`, and
-  their colour is multiplied by 0.62 at the end.
+- `lit = clamp(dot(N, SUN) × 0.85 + 0.42, 0, 1)`, with `SUN` the world's sun: the
+  reference sun `normalize(-0.44, 0.5, -0.75)`, given by
+  `worlds::autumn::AutumnWorldBuilder::sun()` and passed to `FigurePaint`. Back faces
+  flip `N`, and their colour is multiplied by 0.62 at the end.
 - The slot's shade, half-tone and light are mixed by
   `lit + (grain - 0.5) × 0.2`, through two `smoothstep`s (0.24–0.36 and
   0.56–0.7). The suit's shirt gives way to the trousers below 0.98 m of the
@@ -137,11 +138,13 @@ M5 of the Stage 3 plan owns items 1 and 2.
    shade map and the tree shade term `sunAt` are not ported, so he is treated as
    fully sunlit. His cast shadow comes from the world's 1024² light map, not the
    reference's 256² figure map.
-2. **Three sun directions.** The wanderer and the sky use the reference sun.
-   The terrain's diffuse light and the haze use `(-0.35, 0.82, 0.42)` from
+2. **Three sun directions.** The wanderer and the trees read the world's sun. The
+   sky keeps its own copy of the same vector (`src/engine/render/sky.rs`). The
+   terrain's diffuse light and the haze use `(-0.35, 0.82, 0.42)` from
    `WorldRenderFrame::from_world`. The shadow maps are lit from `(-20, 28, 18)`
    (`src/engine/render/shadow.rs`). So his shading and his cast shadow disagree
-   in direction until M5 aligns them. M3 does not change the world's light.
+   in direction until M5 aligns them. M5 moves every one of these to the world's
+   sun; changing them now would change the picture.
 3. **No lantern term.** The reference's `uLamp` is zero in the Autumn scene, so
    the term is not ported.
 4. **Minimum screen size ignored.** The reference gives camera-facing cards a
@@ -168,7 +171,7 @@ M5 of the Stage 3 plan owns items 1 and 2.
 
 - `src/engine/character/figure/mod.rs`: `FigurePaint`, the per-frame paint,
   body triangles, camera-facing `Card` dabs, and the palette uniform.
-- `figure/palette.rs`: the palettes, sun and bounce, `paint3`, `jitter`,
+- `figure/palette.rs`: the palettes, bounce, `paint3`, `jitter`,
   `hash4` (evaluated in f64, so the values match the reference formula), and
   `PaintGroup`, which assigns mesh names to paint groups.
 - `figure/pins.rs`, `figure/hat.rs`, `figure/cloak.rs`: the pins, hat and cloth.

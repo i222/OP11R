@@ -42,6 +42,44 @@ counts; the cloth staying finite, near its collar and above the ground; the GPU
 struct sizes; and naga validation of `shaders/figure.wgsl`. The body tests need
 the hydrated GLB files and fail without them.
 
+## Autumn reference golden values
+
+Some Autumn tests compare the port with values dumped from the reference project
+(`src/world/forest.js`, `land.js`, `noise.js`, at commit `804c65f`, Release 1.1.3)
+with Node v22 (checked with 22.23.2):
+
+- `src/engine/world/golden.rs` (test-only): the noise permutation, 1024 noise
+  samples, and the way distance and clearing at 1024 grid points. The tests in
+  `engine::world::noise` and `engine::world::config` check them to 1e-12 and 1e-9.
+- `src/worlds/autumn/golden.rs` (test-only): the first 64 `rng(4471)` draws, the
+  planted tree count per tier and per species, the first and last trees, the
+  leaf and bark dab counts per tier and per tree, the understorey counts, and the
+  sums and the first leaves of the forest dabs. The tests in
+  `worlds::autumn::{rng, forest, forest_grow, forest_dabs}` check counts exactly
+  and sums and positions to 1e-9 relative.
+
+The generator is in the repository, in `tools/golden/`. `dump.mjs` reads a copy of
+the reference's `src/` from a golden folder and writes `out/golden.json`.
+`to_rust.mjs` turns that file into the two Rust files above. The golden folder is
+`tmp/golden/` (git-ignored) unless `GOLDEN_DIR` names another one. Its `ref/`
+holds the copy of the reference, with `three` 0.186.1 installed beside it. The
+reference original is never written. To regenerate, run from the repository root:
+
+```sh
+node tools/golden/dump.mjs
+node tools/golden/to_rust.mjs
+cargo fmt
+```
+
+These three steps reproduce the committed files byte for byte. The tests need
+neither Node nor the golden folder.
+
+These counts are the reference's at full density (`forest_density` and
+`dab_density` 1.0, the High preset, 1025 raster). Lower presets thin the planted
+trees and their marks by stable hashes, and the Low preset (the default) samples
+the heights from a 513 raster, so its tree heights differ slightly. The landmarks
+are never thinned.
+
 ## Native smoke checks
 
 Run both bounded profiles from the repository root:
@@ -63,6 +101,35 @@ For the painted wanderer, compare the body, hat, cloak and pins with the
 reference views `start`, `close` and `back`, and check the cloak while running.
 Known gaps are listed in [character paint](character-paint.md#deviations-from-the-reference),
 including the disagreement between his shading and his cast shadow.
+
+## One-shot capture and the Stage 3 baseline
+
+`--capture-after <seconds>` writes one PNG and its runtime report to `artifacts/`
+after that many seconds of run time, then quits. The README's CLI section has the
+details. The baseline below was taken this way on the development Mac (NVIDIA
+GeForce GT 750M, Metal), at 800×500 (1600×1000 pixels at 2× scale), with
+`--no-setup --max-fps 60 --capture-after 20`. It compares the HEAD build with the
+working tree. HEAD here is commit `97f1331`, the state before M4, plus the `src/app/`
+capture files of this change, so that both builds take the same flag. Its engine and
+world code are HEAD's:
+
+| Preset | Build | Tree objects (near / middle / far) | Bark dabs (`Tree` layer) | Leaf dabs (`Foliage` layer) | Frame interval (`dt_ms`) |
+| --- | --- | --- | --- | --- | --- |
+| Low, raster 513 | HEAD | 1027 (153 / 250 / 624) | 54 074 | 10 197 | 34.2 ms |
+| Low, raster 513 | working tree | 1100 (133 / 273 / 694) | 8 549 | 57 629 | 37.9 ms |
+| Balanced, raster 769 | HEAD | 1953 (272 / 489 / 1192) | 220 220 | 18 540 | 66.7 ms |
+| Balanced, raster 769 | working tree | 2106 (265 / 503 / 1338) | 37 617 | 222 365 | 66.7 ms |
+| High, raster 1025 | HEAD | 2893 (398 / 736 / 1759) | 617 764 | 33 372 | 66.7 ms |
+| High, raster 1025 | working tree | 3109 (403 / 718 / 1988) | 106 345 | 599 704 | 66.7 ms |
+
+At High the working tree matches the golden constants: 3109 trees (`TREE_COUNT`),
+tiers 403 / 718 / 1988, bark 106 345 (`BARK_TOTAL`), and 566 332 forest leaves
+(`LEAF_TOTAL`) plus the 33 372 dabs of `foliage_dabs`, which the port does not change.
+
+Frame intervals are FIFO presentation intervals. On a 60 Hz display, presentation
+comes in steps of about 16.7 ms, so these numbers bound the frame cost from above;
+they do not measure it. Measuring the cost needs GPU timestamp queries (planned for
+M7) or an uncapped presentation mode, which is not a flag yet.
 
 ## Assets
 
