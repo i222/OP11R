@@ -101,11 +101,24 @@ selected before world generation.*
 near/middle/far tree detail, painterly ground coverage, distance haze, and the
 runtime diagnostics bar.*
 
+![Stage 3 M4 Autumn forest](docs/media/screenshot-1796298363770.png)
+
+*Stage 3 M4 checkpoint: the reference-scale Autumn forest port with the painted
+wanderer and golden-checked tree, bark, and foliage generation.*
+
 ## Quick start
 
 Requirements: current stable Rust and a `wgpu`-compatible graphics adapter.
 macOS with Metal remains the primary target; native backend selection also
 supports Vulkan on Linux and DX12/Vulkan on Windows.
+
+Install Rust from scratch with the official `rustup` installer:
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
+rustup default stable
+```
 
 ```sh
 git lfs install

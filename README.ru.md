@@ -102,11 +102,25 @@ M4 переносит лес эталона: его генератор случ�
 детализацией деревьев, painterly ground coverage, дальней дымкой и панелью
 runtime diagnostics.*
 
+![Лес Autumn на Stage 3 M4](docs/media/screenshot-1796298363770.png)
+
+*Текущий визуальный checkpoint Stage 3 M4: лес эталона, нарисованный персонаж
+и golden-проверки генерации деревьев, коры и листвы.*
+
 ## Быстрый запуск
 
 Требуются актуальный stable Rust и совместимый с `wgpu` графический адаптер.
 macOS с Metal остаётся основной целевой платформой; нативный выбор backend
 также поддерживает Vulkan на Linux и DX12/Vulkan на Windows.
+
+Если Rust ещё не установлен, установите его официальным установщиком
+`rustup`:
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
+rustup default stable
+```
 
 ```sh
 git lfs install
