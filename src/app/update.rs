@@ -88,13 +88,6 @@ pub(crate) fn update(state: &mut State) -> Instant {
     state
         .world_renderer
         .update_debug(&state.queue, &state.character);
-    let ring_cells = state.world_runtime.ground_ring_cells();
-    state.dab_renderer.update_ring(
-        &state.device,
-        &state.queue,
-        ring_cells,
-        state.world_runtime.ground_ring_revision(),
-    );
     state
         .dab_renderer
         .update_character(&state.queue, state.character.character_dabs());

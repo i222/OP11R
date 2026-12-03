@@ -23,6 +23,7 @@ pub struct RingCellGpu {
 }
 
 impl RingCellGpu {
+    #[cfg(test)]
     pub fn layout<'a>() -> wgpu::VertexBufferLayout<'a> {
         const ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
             0 => Float32x4,

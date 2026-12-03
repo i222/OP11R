@@ -115,7 +115,7 @@ pub(crate) fn runtime_debug_text(state: &State) -> String {
         })
         .unwrap_or_else(|| "unavailable".to_owned());
 
-    format!(
+    let runtime_text = format!(
         "stage={}\nstartup_world={} startup_resolution={} quality={} max_fps={} shadows={} dab_density={:.2} floor_density={:.2} forest_density={:.2}\nworld={} seed={} seed_probe={:.5} generation={} scenes={} seed_domains={} ring_layers={} dab_orientations={} render_layers={} world_tiers={} near_tier_level={} world_time={:.3} bounds={:.1} playable_bounds={:.1} objects={} render_objects={} render_tree_objects={} render_near_objects={} render_middle_objects={} render_far_objects={} render_visible={} shadow_objects={} shadow_layers={} spawn=({:.2},{:.2}) surface_y={:.3} surface_path={:.2} surface_sample_step={:.3} surface_map_y={:.3} surface_map_path={:.2} surface_map_extent={:.1} surface_map_content_extent={:.1} surface_map_resolution={} surface_map_height_texels={} surface_map_classification_texels={} render_surface_extent={:.1} render_surface_content_extent={:.1} render_surface_resolution={} render_surface_texels={} physics_surface_extent={:.1} physics_surface_resolution={} physics_surface_texels={} ring_origin=({},{}) ring_cells={} static_floor={} ring_carpet={} ring_undergrowth={} ring_revision={} lod_revision={} lod_visible={} lod_near={} lod_middle={} lod_far={} lod_packets={} lod_camera=({:.1},{:.1},{:.1}) lod_far_start={:.1} lod_cull_end={:.1} haze_100={:.3} haze_300={:.3} ring_levels={} ring_level0_origin=({},{})\nbackend={}\ngpu={}\nformat={:?}\nviewport={}x{}\ndpr={:.2}\nframe={} fps={:.1} dt_ms={:.3} sim_s={:.3}\ncamera_pos=({:.3},{:.3},{:.3}) target=({:.3},{:.3},{:.3}) yaw={:.3} pitch={:.3} distance={:.3} aspect={:.3}\nclear={}\ngrid=off dabs={} selected={} dab_revision={} dynamic_dabs={} dynamic_leaves={} kick_particles={} ring_dabs={} character_dabs={} dab_layers={:?} draw_calls=9 finish={} shadow={} brush_atlas={} player_pos=({:.2},{:.2},{:.2}) player_vel=({:.2},{:.2},{:.2}) heading_yaw={:.3} grounded={} sprinting={} backward={} ray_m={:.2} physics_steps={} colliders={} replay={} replay_step={} camera_mode={} body_source={} body_status={} body_bytes={} body_nodes={} body_meshes={} body_skins={} body_clips={} body_primitives={} body_skinned_nodes={} body_attributes={} clips_source={} clips_status={} clips_bytes={} clips_nodes={} clips_clips={} clips_clip_names={} character_source={} character_motion={} character_mode={} character_root_motion={} character_pose={} character_samples={} pinned_dab={} character_fallback={}",
         project::RUNTIME_STAGE,
         state.startup.world.label(),
@@ -222,7 +222,7 @@ pub(crate) fn runtime_debug_text(state: &State) -> String {
         state.dab_renderer.dynamic_instance_count(),
         state.dynamic_dabs.falling_leaf_count(),
         state.dynamic_dabs.active_particle_count(),
-        state.dab_renderer.ring_instance_count(),
+        state.dab_renderer.procedural_growth_instance_count(),
         state.dab_renderer.character_instance_count(),
         state.dab_batch.layer_counts(),
         state.finish_renderer.mode_label(),
@@ -268,6 +268,16 @@ pub(crate) fn runtime_debug_text(state: &State) -> String {
         state.character.animation_frame().samples.len(),
         state.character.marker_label(),
         state.character.fallback_reason(),
+    );
+    let runtime_text = runtime_text
+        .replace("draw_calls=9", "draw_calls=10")
+        .replace("ring_carpet=", "ring_carpet_cpu=")
+        .replace("ring_undergrowth=", "ring_undergrowth_cpu=")
+        .replace("ring_dabs=", "procedural_growth_slots=");
+    format!(
+        "{runtime_text}\nprocedural_carpet_slots={} floor_density={:.2}",
+        state.dab_renderer.procedural_carpet_instance_count(),
+        state.startup.quality_settings.floor_density,
     )
 }
 

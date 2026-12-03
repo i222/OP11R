@@ -39,8 +39,9 @@ M3 adds tests under `engine::character::figure`, `engine::contracts::figure` and
 frame painting every part with more than 500 dabs; every fifth pin within 2 cm
 of the painted body at step 40 of a walk; the pin stream, pin counts and hat
 counts; the cloth staying finite, near its collar and above the ground; the GPU
-struct sizes; and naga validation of `shaders/figure.wgsl`. The body tests need
-the hydrated GLB files and fail without them.
+struct sizes; and naga validation of `shaders/figure.wgsl` and `shaders/dab.wgsl`
+(including its procedural floor-ring entry points). The body tests need the
+hydrated GLB files and fail without them.
 
 ## Autumn reference golden values
 

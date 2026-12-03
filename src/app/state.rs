@@ -27,8 +27,9 @@ use crate::{
         paint::{BrushSheet, DabBatch, DynamicDabField, TERRAIN_DAB_COUNT, WorldRenderFrame},
         physics::PhysicsState,
         render::{
-            DEPTH_FORMAT, DabRenderer, FigureRenderer, FinishRenderer, SceneTarget, ShadowRenderer,
-            SkyRenderer, TerrainRenderer, TerrainSurfaceData, WorldRenderer,
+            DEPTH_FORMAT, DabRenderer, FigureRenderer, FinishRenderer, FloorRingConfig,
+            FloorRingPalette, SceneTarget, ShadowRenderer, SkyRenderer, TerrainRenderer,
+            TerrainSurfaceData, WorldRenderer,
         },
         runtime::WorldRuntime,
         world::WorldFrame,
@@ -114,12 +115,15 @@ impl State {
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let quality = startup.quality_settings.normalized();
         // The active world supplies its definition and the sun its trees and the wanderer are lit by.
-        let (world_definition, world_sun) = match startup.world {
+        let (world_definition, world_sun, carpet_ring_spec, growth_ring_spec) = match startup.world
+        {
             WorldChoice::AutumnTest => (
                 worlds::autumn::AutumnWorldBuilder::definition()
                     .with_quality(startup.quality)
                     .with_quality_settings(quality),
                 worlds::autumn::AutumnWorldBuilder::sun(),
+                worlds::autumn::AutumnWorldBuilder::carpet_ring_spec(),
+                worlds::autumn::AutumnWorldBuilder::growth_ring_spec(),
             ),
         };
         let mut last_build_report = None;
@@ -316,6 +320,18 @@ impl State {
             shadow_renderer.receiver_bind_group(),
             &dab_batch,
             &brush_sheet,
+            FloorRingConfig {
+                surface: surface_raster,
+                sun: world_sun,
+                carpet_spec: carpet_ring_spec,
+                growth_spec: growth_ring_spec,
+                floor_density: world_definition.config.floor_density,
+                palette: FloorRingPalette {
+                    light: worlds::autumn::litter_palette::LIGHT,
+                    middle: worlds::autumn::litter_palette::MIDDLE,
+                    shade: worlds::autumn::litter_palette::SHADE,
+                },
+            },
         );
         let finish_renderer = FinishRenderer::new(
             &device,
@@ -449,7 +465,7 @@ impl State {
             state.frame.aspect()
         );
         println!(
-            "Dabs: {} instances, selected={}, revision={}, draw_calls=9",
+            "Dabs: {} instances, selected={}, revision={}, draw_calls=10",
             state.dab_batch.len(),
             state.dab_batch.selected(),
             state.dab_batch.revision()

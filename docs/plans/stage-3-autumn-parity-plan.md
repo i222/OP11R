@@ -379,9 +379,15 @@ per tier, touch sizes, and the per-tree ranges. Tree and leaf colours use the
 reference `paint3` and `jitter` with the sun term only: there are no cast
 shadows, view-dependent backlight, mist, or gust pale-back yet, and the reference
 `lobes` (its shade scene) are not ported.
-Open: floor carpet and growth (4.6), litter palettes, the 2600 sky strokes, the
-±5% check for the floor and sky layers, and the user's visual review. The manual
-macOS run is still to do.
+The reference litter palette, `paint3` and `jitter` are tested and used by the
+finite ground-leaf and tree-floor dab generators. Both camera-driven floor rings
+now use the reference carpet/growth grids and `hash4` identities in WGSL; they
+sample the shared height/classification raster and seeded, mipmapped 256² noise
+sheet, with `floor_density` selecting stable subsets. The old CPU ring
+representatives are no longer submitted. Growth is implemented and its reference
+budget is checked; this High/Metal capture is the visual checkpoint. The 2600 sky
+strokes and ±5% layer-total checks remain open, and are separate next steps after
+the user's review.
 
 ### M5 — Light, shade, mist and finish (L)
 

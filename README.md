@@ -106,6 +106,11 @@ runtime diagnostics bar.*
 *Stage 3 M4 checkpoint: the reference-scale Autumn forest port with the painted
 wanderer and golden-checked tree, bark, and foliage generation.*
 
+![Stage 3 M4 forest floor in progress](docs/media/screenshot-1796302587394.png)
+
+*Mid-M4 snapshot: the wanderer among the painted forest floor and fallen-leaf
+carpet, with the reference-scale trees in the background.*
+
 ## Quick start
 
 Requirements: current stable Rust and a `wgpu`-compatible graphics adapter.

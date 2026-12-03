@@ -68,11 +68,44 @@ var brush_texture: texture_2d<f32>;
 @group(1) @binding(1)
 var brush_sampler: sampler;
 
+struct FloorRingSettings {
+    surface: vec4<f32>,
+    sun: vec4<f32>,
+    topology: vec4<f32>,
+    screen: vec4<f32>,
+    brush: vec4<f32>,
+    litter_light: array<vec4<f32>, 6>,
+    litter_middle: array<vec4<f32>, 6>,
+    litter_shade: array<vec4<f32>, 6>,
+};
+
+@group(3) @binding(0)
+var floor_height_map: texture_2d<f32>;
+
+@group(3) @binding(1)
+var floor_classification_map: texture_2d<f32>;
+
+@group(3) @binding(2)
+var floor_noise_sheet: texture_2d<f32>;
+
+@group(3) @binding(3)
+var floor_noise_sampler: sampler;
+
+@group(3) @binding(4)
+var<uniform> floor_settings: FloorRingSettings;
+
 const CORNERS: array<vec2<f32>, 6> = array<vec2<f32>, 6>(
     vec2<f32>(-1.0, -1.0),
     vec2<f32>(1.0, -1.0),
     vec2<f32>(1.0, 1.0),
     vec2<f32>(-1.0, -1.0),
+    vec2<f32>(1.0, 1.0),
+    vec2<f32>(-1.0, 1.0),
+);
+
+const FLOOR_CORNERS: array<vec2<f32>, 4> = array<vec2<f32>, 4>(
+    vec2<f32>(-1.0, -1.0),
+    vec2<f32>(1.0, -1.0),
     vec2<f32>(1.0, 1.0),
     vec2<f32>(-1.0, 1.0),
 );
@@ -472,6 +505,604 @@ fn ring_vs_main(
     output.figure_shadow_position = shadow_data.light_view_projection * vec4<f32>(position, 1.0);
     output.glaze = 0.0;
     output.world_position = position;
+    return output;
+}
+
+fn floor_hash4(position: vec2<f32>, salt: f32) -> vec4<f32> {
+    var q = fract(
+        vec4<f32>(position.xyxy) * vec4<f32>(0.1031, 0.1030, 0.0973, 0.1099)
+            + vec4<f32>(salt * 0.0713),
+    );
+    q += vec4<f32>(dot(q, q.wzxy + vec4<f32>(33.33)));
+    return fract((q.xxyz + q.yzzw) * q.zywx);
+}
+
+fn floor_hash4_scalar(value: f32) -> vec4<f32> {
+    var q = fract(
+        vec4<f32>(value) * vec4<f32>(0.1031, 0.1030, 0.0973, 0.1099),
+    );
+    q += vec4<f32>(dot(q, q.wzxy + vec4<f32>(33.33)));
+    return fract((q.xxyz + q.yzzw) * q.zywx);
+}
+
+struct FloorRingCell {
+    cell: vec2<f32>,
+    sub: f32,
+    level: f32,
+    alive: f32,
+};
+
+fn floor_ring_cell(instance_index: u32) -> FloorRingCell {
+    let grid_side = u32(floor_settings.topology.x);
+    let dabs_per_cell = u32(floor_settings.topology.y);
+    let levels = u32(floor_settings.topology.z);
+    let cells_per_level = grid_side * grid_side;
+    let instances_per_level = cells_per_level * dabs_per_cell;
+    let level = instance_index / instances_per_level;
+    let instance_in_level = instance_index % instances_per_level;
+    let sub = instance_in_level / cells_per_level;
+    let grid_index = instance_in_level % cells_per_level;
+    let grid_x = grid_index % grid_side;
+    let grid_z = grid_index / grid_side;
+    let cell_size = floor_settings.surface.z * exp2(f32(level));
+    let origin = floor(camera.camera_position.xz / cell_size);
+    var cell = origin
+        + vec2<f32>(f32(grid_x), f32(grid_z))
+        - vec2<f32>(f32(grid_side) * 0.5);
+    let salt = floor_settings.brush.w
+        + select(0.0, f32(sub) * 17.0, floor_settings.brush.z > 0.5);
+    let top = f32(levels - 1u);
+
+    if (f32(level) < top - 0.5) {
+        let parent = floor(cell * 0.5);
+        let pick = parent * 2.0
+            + step(
+                vec2<f32>(0.5),
+                floor_hash4(parent, salt + (f32(level) + 1.0) * 3.3).xy,
+            );
+        if (all(pick == cell)) {
+            return FloorRingCell(cell, f32(sub), f32(level), 0.0);
+        }
+    }
+
+    var descent = f32(level);
+    loop {
+        if (descent <= 0.5) {
+            break;
+        }
+        cell = cell * 2.0
+            + step(
+                vec2<f32>(0.5),
+                floor_hash4(cell, salt + descent * 3.3).xy,
+            );
+        descent -= 1.0;
+    }
+    return FloorRingCell(cell, f32(sub), f32(level), 1.0);
+}
+
+fn floor_surface_coordinate(xz: vec2<f32>) -> vec2<f32> {
+    let extent = floor_settings.surface.x;
+    let last = floor_settings.surface.y - 1.0;
+    return clamp(
+        (xz + vec2<f32>(extent)) / (2.0 * extent) * last,
+        vec2<f32>(0.0),
+        vec2<f32>(last),
+    );
+}
+
+fn floor_height_at(xz: vec2<f32>) -> f32 {
+    let coordinate = floor_surface_coordinate(xz);
+    let lower = vec2<i32>(floor(coordinate));
+    let upper = min(
+        lower + vec2<i32>(1),
+        vec2<i32>(i32(floor_settings.surface.y) - 1),
+    );
+    let blend = fract(coordinate);
+    let a = textureLoad(floor_height_map, lower, 0).x;
+    let b = textureLoad(floor_height_map, vec2<i32>(upper.x, lower.y), 0).x;
+    let c = textureLoad(floor_height_map, vec2<i32>(lower.x, upper.y), 0).x;
+    let d = textureLoad(floor_height_map, upper, 0).x;
+    return mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y);
+}
+
+fn floor_classification_at(xz: vec2<f32>) -> vec4<f32> {
+    let coordinate = floor_surface_coordinate(xz);
+    let lower = vec2<i32>(floor(coordinate));
+    let upper = min(
+        lower + vec2<i32>(1),
+        vec2<i32>(i32(floor_settings.surface.y) - 1),
+    );
+    let blend = fract(coordinate);
+    let a = textureLoad(floor_classification_map, lower, 0);
+    let b = textureLoad(floor_classification_map, vec2<i32>(upper.x, lower.y), 0);
+    let c = textureLoad(floor_classification_map, vec2<i32>(lower.x, upper.y), 0);
+    let d = textureLoad(floor_classification_map, upper, 0);
+    return mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y);
+}
+
+fn floor_normal_at(xz: vec2<f32>) -> vec3<f32> {
+    let e = 0.75;
+    let hx = floor_height_at(xz + vec2<f32>(e, 0.0))
+        - floor_height_at(xz - vec2<f32>(e, 0.0));
+    let hz = floor_height_at(xz + vec2<f32>(0.0, e))
+        - floor_height_at(xz - vec2<f32>(0.0, e));
+    return normalize(vec3<f32>(-hx, 2.0 * e, -hz));
+}
+
+fn floor_noise_at(xz: vec2<f32>, scale: f32) -> vec4<f32> {
+    let camera_distance = distance(
+        camera.camera_position.xyz,
+        vec3<f32>(xz.x, 0.0, xz.y),
+    );
+    let footprint = camera_distance * 1.1547 * 256.0
+        / max(camera.viewport.y * scale, 1.0);
+    let mip = clamp(log2(max(footprint, 1.0)), 0.0, 8.0);
+    return textureSampleLevel(
+        floor_noise_sheet,
+        floor_noise_sampler,
+        xz / scale,
+        mip,
+    );
+}
+
+fn floor_litter_kind(random: f32, drift: f32, moss: f32, way: f32) -> u32 {
+    if (random < way * 0.62) {
+        return 5u;
+    }
+    if (fract(random * 7.31) < moss * 0.1) {
+        return 4u;
+    }
+    if (drift < 0.42) {
+        return 0u;
+    }
+    if (drift < 0.7) {
+        return 1u;
+    }
+    if (drift < 0.84) {
+        return 2u;
+    }
+    return 3u;
+}
+
+fn floor_paint3(kind: u32, lit: f32, edge: f32) -> vec3<f32> {
+    let x = lit + (edge - 0.5) * 0.2;
+    let shade = floor_settings.litter_shade[kind].rgb;
+    let middle = floor_settings.litter_middle[kind].rgb;
+    let light = floor_settings.litter_light[kind].rgb;
+    let colour = mix(shade, middle, smoothstep(0.24, 0.36, x));
+    return mix(colour, light, smoothstep(0.56, 0.7, x));
+}
+
+fn floor_jitter(colour: vec3<f32>, random: vec3<f32>, amount: f32) -> vec3<f32> {
+    let angle = (random.y - 0.5) * 0.9 * amount;
+    let axis = vec3<f32>(0.57735);
+    let turned = colour * cos(angle)
+        + cross(axis, colour) * sin(angle)
+        + axis * dot(axis, colour) * (1.0 - cos(angle));
+    let grey = dot(turned, vec3<f32>(0.3, 0.59, 0.11));
+    let saturated = mix(
+        vec3<f32>(grey),
+        turned,
+        1.0 + (random.z - 0.5) * 0.7 * amount,
+    );
+    return max(saturated * (1.0 + (random.x - 0.5) * 0.5 * amount), vec3<f32>(0.0));
+}
+
+fn floor_ring_growth(level: f32, distance_to_camera: f32, cell_size: f32) -> vec2<f32> {
+    let top = floor_settings.topology.z - 1.0;
+    let lod = max(distance_to_camera / max(floor_settings.topology.w, 0.001), 1.0);
+    if (level > top - 0.5) {
+        let ring_radius = floor_settings.topology.x * 0.5 * cell_size;
+        return vec2<f32>(
+            1.0 - smoothstep(0.86, 1.0, distance_to_camera / ring_radius),
+            lod,
+        );
+    }
+    return vec2<f32>(
+        smoothstep(0.0, 1.0, level + 1.0 - log2(lod)),
+        lod,
+    );
+}
+
+fn floor_hidden_vertex() -> VertexOutput {
+    var output: VertexOutput;
+    output.clip_position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    output.color = vec3<f32>(0.0);
+    output.brush_uv = vec2<f32>(0.0);
+    output.secondary_color = vec3<f32>(0.0);
+    output.shadow_position = vec4<f32>(0.0);
+    output.alive = 0.0;
+    output.figure_shadow_position = vec4<f32>(0.0);
+    output.glaze = 0.0;
+    output.brush_axis = vec4<f32>(0.0);
+    output.world_position = vec3<f32>(0.0);
+    return output;
+}
+
+@vertex
+fn floor_ring_vs_main(
+    @builtin(vertex_index) vertex_index: u32,
+    @builtin(instance_index) instance_index: u32,
+) -> VertexOutput {
+    let ring_cell = floor_ring_cell(instance_index);
+    if (ring_cell.alive < 0.5) {
+        return floor_hidden_vertex();
+    }
+
+    let cell = ring_cell.cell;
+    let sub = ring_cell.sub;
+    let random = floor_hash4(cell, sub * 3.0 + 1.0);
+    let detail = floor_hash4(cell + vec2<f32>(31.7), sub + 11.0);
+    let cell0 = floor_settings.surface.z;
+    let xz = (cell + random.xy) * cell0;
+    let ring = floor_ring_growth(
+        ring_cell.level,
+        distance(xz, camera.camera_position.xz),
+        cell0 * exp2(ring_cell.level),
+    );
+    let alive = ring.x;
+    let lod = ring.y;
+    if (alive <= 0.004) {
+        return floor_hidden_vertex();
+    }
+    let quality_random = floor_hash4(cell + vec2<f32>(61.7), sub + 29.0).x;
+    if (quality_random >= floor_settings.surface.w) {
+        return floor_hidden_vertex();
+    }
+
+    let height = floor_height_at(xz);
+    let normal = floor_normal_at(xz);
+    let position = vec3<f32>(xz.x, height, xz.y);
+    let classification = floor_classification_at(xz);
+    let lit = clamp(dot(normal, floor_settings.sun.xyz) * 2.4, 0.0, 1.0);
+    let litter_noise = floor_noise_at(xz, 13.0).r * 1.9
+        + floor_noise_at(xz, 3.7).g * 0.5;
+    let kind = floor_litter_kind(
+        detail.x,
+        fract(litter_noise + (detail.z - 0.5) * 0.3),
+        classification.b,
+        classification.r,
+    );
+    var first_colour = floor_paint3(kind, lit, detail.y);
+    let other_kind = floor_litter_kind(
+        detail.z,
+        fract(litter_noise + 0.2 + (detail.w - 0.5) * 0.5),
+        classification.b,
+        classification.r * 0.5,
+    );
+    let second_colour = floor_jitter(
+        floor_paint3(other_kind, lit, detail.w),
+        detail.wzy,
+        0.5,
+    );
+    let clearing_colour = mix(
+        vec3<f32>(0.2),
+        vec3<f32>(0.62, 0.52, 0.2),
+        smoothstep(0.24, 0.36, lit + (detail.y - 0.5) * 0.2),
+    );
+    let gold_grass = mix(
+        clearing_colour,
+        vec3<f32>(0.95, 0.8, 0.36),
+        smoothstep(0.56, 0.7, lit + (detail.y - 0.5) * 0.2),
+    );
+    first_colour = mix(first_colour, gold_grass, step(random.z, classification.g * 0.8));
+    if (lit < 0.2 && detail.w > 0.93) {
+        first_colour = mix(
+            vec3<f32>(0.34, 0.36, 0.52),
+            vec3<f32>(0.2, 0.17, 0.26),
+            detail.z,
+        );
+    }
+    first_colour = floor_jitter(first_colour, random.wzy, 0.5);
+
+    let angle = (floor_noise_at(xz, 6.3).a * 1.2 + detail.y * 0.8) * 6.28318530718;
+    let planar = vec3<f32>(cos(angle), 0.0, sin(angle));
+    var direction = planar - normal * dot(planar, normal);
+    if (dot(direction, direction) <= 0.0001) {
+        direction = vec3<f32>(1.0, 0.0, 0.0);
+    } else {
+        direction = normalize(direction);
+    }
+    var width_axis = cross(normal, direction);
+    if (dot(width_axis, width_axis) <= 0.0001) {
+        width_axis = camera.camera_right.xyz;
+    } else {
+        width_axis = normalize(width_axis);
+    }
+
+    let dab_height = (0.03 + 0.07 * detail.z) * pow(lod, 0.35);
+    let anchor = position + normal * dab_height;
+    let width_half = cell0 * (1.05 + 0.5 * random.z) * lod * alive * 0.5;
+    let length_half = cell0 * (1.7 + 0.9 * random.w) * lod * alive * 0.5;
+    var adjusted_width_half = width_half;
+    var adjusted_width_axis = width_axis;
+    let minimum_half_pixels = floor_settings.screen.x * 0.5 * alive;
+    if (adjusted_width_half > 0.0001) {
+        let current_pixels = projected_pixels(anchor, adjusted_width_axis, adjusted_width_half);
+        if (current_pixels < minimum_half_pixels) {
+            var fallback_axis =
+                camera.camera_right.xyz - normal * dot(camera.camera_right.xyz, normal);
+            if (dot(fallback_axis, fallback_axis) < 0.0001) {
+                fallback_axis =
+                    camera.camera_up.xyz - normal * dot(camera.camera_up.xyz, normal);
+            }
+            if (dot(fallback_axis, fallback_axis) >= 0.0001) {
+                fallback_axis = normalize(fallback_axis);
+                let pixels_per_world = projected_pixels(anchor, fallback_axis, 1.0);
+                if (pixels_per_world > 0.0001) {
+                    adjusted_width_axis = fallback_axis;
+                    adjusted_width_half = min(
+                        max(adjusted_width_half, minimum_half_pixels / pixels_per_world),
+                        adjusted_width_half + 0.35 * alive,
+                    );
+                }
+            }
+        }
+    }
+
+    let corner = FLOOR_CORNERS[vertex_index];
+    let world_position = anchor
+        + adjusted_width_axis * corner.x * adjusted_width_half
+        + direction * corner.y * length_half;
+    let seed = dot(cell, vec2<f32>(1.0, 57.0)) + sub * 0.37;
+    let brush_random = floor_hash4_scalar(seed * 1.37 + 5.1);
+    let brush_cell = floor_settings.brush.x
+        + floor(brush_random.z * floor_settings.brush.y * 0.999);
+    let cell_y = floor(brush_cell / 4.0);
+    let cell_x = brush_cell - cell_y * 4.0;
+    let flip = select(1.0, -1.0, brush_random.w > 0.5);
+    let end = select(1.0, -1.0, fract(brush_random.x * 7.13) > 0.5);
+    let brush_corner = vec2<f32>(corner.x * flip, corner.y * end);
+    let brush_local_uv = brush_corner * 0.5 + vec2<f32>(0.5);
+    let shadow_position = shadow_data.light_view_projection * vec4<f32>(world_position, 1.0);
+
+    var output: VertexOutput;
+    output.clip_position = camera.view_projection * vec4<f32>(world_position, 1.0);
+    output.color = first_colour;
+    output.brush_uv =
+        (vec2<f32>(cell_x, cell_y) + brush_local_uv * 0.96 + vec2<f32>(0.02))
+            / vec2<f32>(4.0, 2.0);
+    output.secondary_color = second_colour;
+    output.shadow_position = shadow_position;
+    output.alive = alive;
+    output.figure_shadow_position = shadow_position;
+    output.glaze = 1.0;
+    output.brush_axis = vec4<f32>(
+        dot(adjusted_width_axis, camera.camera_right.xyz),
+        dot(adjusted_width_axis, camera.camera_up.xyz),
+        dot(direction, camera.camera_right.xyz),
+        dot(direction, camera.camera_up.xyz),
+    );
+    output.world_position = world_position;
+    return output;
+}
+
+fn floor_growth_paint3(
+    light: vec3<f32>,
+    middle: vec3<f32>,
+    shade: vec3<f32>,
+    lit: f32,
+    edge: f32,
+) -> vec3<f32> {
+    let x = lit + (edge - 0.5) * 0.2;
+    let colour = mix(shade, middle, smoothstep(0.24, 0.36, x));
+    return mix(colour, light, smoothstep(0.56, 0.7, x));
+}
+
+fn floor_growth_gust(xz: vec2<f32>) -> f32 {
+    let wind = camera.world.time_dt_wind.zw;
+    let q = vec2<f32>(dot(xz, wind), dot(xz, vec2<f32>(-wind.y, wind.x)));
+    let time = camera.world.time_dt_wind.x;
+    let broad = floor_noise_at(vec2<f32>(q.x - time * 4.0, q.y * 0.45), 95.0).r;
+    let fine = floor_noise_at(
+        vec2<f32>(q.x - time * 6.5, q.y * 0.6) + vec2<f32>(8.51),
+        23.0,
+    ).g;
+    return clamp(
+        smoothstep(0.36, 0.74, broad) * 0.8 + (fine - 0.5) * 0.6,
+        0.0,
+        1.0,
+    ) * length(wind);
+}
+
+fn floor_growth_clamp_half(
+    origin: vec3<f32>,
+    axis: vec3<f32>,
+    half_extent: f32,
+    min_pixels: f32,
+    max_pixels: f32,
+) -> f32 {
+    let pixels_per_world = projected_pixels(origin, axis, 1.0);
+    if (pixels_per_world <= 0.0001) {
+        return half_extent;
+    }
+    let minimum = max(min_pixels, 0.0) / pixels_per_world;
+    let maximum = max(max_pixels, min_pixels) / pixels_per_world;
+    return clamp(half_extent, minimum, maximum);
+}
+
+@vertex
+fn floor_growth_vs_main(
+    @builtin(vertex_index) vertex_index: u32,
+    @builtin(instance_index) instance_index: u32,
+) -> VertexOutput {
+    let ring_cell = floor_ring_cell(instance_index);
+    if (ring_cell.alive < 0.5) {
+        return floor_hidden_vertex();
+    }
+
+    let cell = ring_cell.cell;
+    let sub = ring_cell.sub;
+    let random = floor_hash4(cell, 40.0);
+    let detail = floor_hash4(cell + vec2<f32>(17.3), 51.0);
+    let frond = floor_hash4(cell + vec2<f32>(sub * 7.7 + 3.1), sub * 13.0 + 3.0);
+    let cell_size = floor_settings.surface.z;
+    let foot = (cell + random.xy) * cell_size;
+    let ring = floor_ring_growth(
+        ring_cell.level,
+        distance(foot, camera.camera_position.xz),
+        cell_size * exp2(ring_cell.level),
+    );
+    let alive = ring.x;
+    let lod = ring.y;
+    if (alive <= 0.004) {
+        return floor_hidden_vertex();
+    }
+    let quality_random = floor_hash4(cell + vec2<f32>(61.7), sub + 29.0).x;
+    if (quality_random >= floor_settings.surface.w) {
+        return floor_hidden_vertex();
+    }
+
+    let classification = floor_classification_at(foot);
+    let drift = smoothstep(0.46, 0.7, floor_noise_at(foot, 37.0).a);
+    let chance = max(0.05 + 0.8 * drift, classification.g) * (1.0 - classification.r);
+    if (detail.x > chance) {
+        return floor_hidden_vertex();
+    }
+
+    let grass = select(0.0, 1.0, detail.z <= max(classification.g * 1.1, 0.22));
+    let kind = fract(
+        detail.y * 3.7 + floor(floor_noise_at(foot, 14.0).r * 3.0) * 0.33,
+    );
+    let size_growth = min(pow(lod, 0.6), 2.2);
+    let angle = (sub + frond.x) / 6.0 * 6.28318530718
+        + random.z * 6.28318530718;
+    let fan = vec2<f32>(cos(angle), sin(angle));
+    let xz = foot;
+    let height = floor_height_at(xz);
+    let normal = floor_normal_at(xz);
+    let position = vec3<f32>(xz.x, height, xz.y);
+    let lit = clamp(dot(normal, floor_settings.sun.xyz) * 2.4, 0.0, 1.0);
+
+    var colour: vec3<f32>;
+    if (grass > 0.5) {
+        colour = floor_growth_paint3(
+            vec3<f32>(1.0, 0.88, 0.46),
+            vec3<f32>(0.76, 0.6, 0.24),
+            vec3<f32>(0.3, 0.27, 0.2),
+            lit,
+            frond.w,
+        );
+    } else if (kind < 0.45) {
+        colour = floor_growth_paint3(
+            vec3<f32>(0.98, 0.58, 0.16),
+            vec3<f32>(0.68, 0.36, 0.13),
+            vec3<f32>(0.34, 0.18, 0.16),
+            lit,
+            frond.w,
+        );
+    } else if (kind < 0.75) {
+        colour = floor_growth_paint3(
+            vec3<f32>(1.0, 0.82, 0.26),
+            vec3<f32>(0.72, 0.54, 0.15),
+            vec3<f32>(0.34, 0.26, 0.16),
+            lit,
+            frond.w,
+        );
+    } else {
+        colour = floor_growth_paint3(
+            vec3<f32>(0.66, 0.74, 0.25),
+            vec3<f32>(0.34, 0.45, 0.16),
+            vec3<f32>(0.13, 0.23, 0.17),
+            lit,
+            frond.w,
+        );
+    }
+    colour = floor_jitter(colour, frond.zwx, 0.55);
+
+    let gust = floor_growth_gust(xz);
+    let time = camera.world.time_dt_wind.x;
+    let wind = camera.world.time_dt_wind.zw;
+    let sway = sin(time * (1.6 + frond.z) + frond.w * 40.0) * (0.04 + 0.1 * gust);
+    let lean = fan * mix(0.9 + 1.3 * frond.y, 0.12 + 0.4 * frond.y, grass)
+        + wind * (0.08 + 0.6 * gust + sway);
+    let direction = normalize(vec3<f32>(lean.x, 1.0, lean.y));
+    let dab_width = mix(0.17, 0.04, grass) * (0.8 + 0.5 * frond.x);
+    let dab_height = mix(0.45, 0.85, frond.z)
+        * mix(1.0, 1.3, classification.g)
+        * mix(0.72, 1.0, grass);
+    let base = position - vec3<f32>(0.0, 0.02, 0.0);
+    let seed = dot(cell, vec2<f32>(1.0, 57.0)) + sub * 0.37 + 0.5;
+    let brush_random = floor_hash4_scalar(seed * 1.37 + 5.1);
+
+    let projected_direction = vec2<f32>(
+        dot(direction, camera.camera_right.xyz),
+        dot(direction, camera.camera_up.xyz),
+    );
+    let flatness = length(projected_direction);
+    let fallback_angle = brush_random.x * 6.28318530718;
+    let fallback = vec2<f32>(cos(fallback_angle), sin(fallback_angle));
+    let along = normalize(mix(
+        fallback,
+        projected_direction / max(flatness, 0.0001),
+        smoothstep(0.08, 0.4, flatness),
+    ));
+    let across = vec2<f32>(along.y, -along.x);
+    let width_axis =
+        camera.camera_right.xyz * across.x + camera.camera_up.xyz * across.y;
+    let length_axis =
+        camera.camera_right.xyz * along.x + camera.camera_up.xyz * along.y;
+    let min_alive = alive * 0.5;
+    var width_half = floor_growth_clamp_half(
+        base,
+        width_axis,
+        dab_width * size_growth * alive * 0.5,
+        floor_settings.screen.x * min_alive,
+        floor_settings.screen.z * min_alive,
+    );
+    var length_half = floor_growth_clamp_half(
+        base,
+        length_axis,
+        dab_height * size_growth * alive * 0.5,
+        floor_settings.screen.y * min_alive,
+        floor_settings.screen.w * min_alive,
+    );
+    let eye_delta = camera.camera_position.xyz - base;
+    let eye_distance = length(eye_delta);
+    if (eye_distance <= 0.1) {
+        return floor_hidden_vertex();
+    }
+    let lift = 0.25 * max(width_half, length_half) * (0.6 + 0.8 * brush_random.y);
+    let anchor = base
+        + eye_delta / eye_distance * min(lift, eye_distance * 0.3)
+        + length_axis * length_half;
+    let corner = FLOOR_CORNERS[vertex_index];
+    let world_position = anchor
+        + width_axis * corner.x * width_half
+        + length_axis * corner.y * length_half;
+
+    var brush_cell: f32;
+    if (grass > 0.5) {
+        brush_cell = floor(frond.y * 2.99);
+    } else {
+        brush_cell = select(7.0, 3.0, frond.x > 0.5);
+    }
+    let cell_y = floor(brush_cell / 4.0);
+    let cell_x = brush_cell - cell_y * 4.0;
+    let flip = select(1.0, -1.0, brush_random.w > 0.5);
+    let end = 1.0;
+    let brush_corner = vec2<f32>(corner.x * flip, corner.y * end);
+    let brush_local_uv = brush_corner * 0.5 + vec2<f32>(0.5);
+    let shadow_position = shadow_data.light_view_projection * vec4<f32>(world_position, 1.0);
+
+    var output: VertexOutput;
+    output.clip_position = camera.view_projection * vec4<f32>(world_position, 1.0);
+    output.color = colour;
+    output.brush_uv =
+        (vec2<f32>(cell_x, cell_y) + brush_local_uv * 0.96 + vec2<f32>(0.02))
+            / vec2<f32>(4.0, 2.0);
+    output.secondary_color = floor_jitter(colour * 1.2, frond.xzy, 0.8);
+    output.shadow_position = shadow_position;
+    output.alive = alive;
+    output.figure_shadow_position = shadow_position;
+    output.glaze = 0.0;
+    output.brush_axis = vec4<f32>(
+        dot(width_axis, camera.camera_right.xyz),
+        dot(width_axis, camera.camera_up.xyz),
+        dot(length_axis, camera.camera_right.xyz),
+        dot(length_axis, camera.camera_up.xyz),
+    );
+    output.world_position = world_position;
     return output;
 }
 

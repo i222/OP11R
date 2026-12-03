@@ -12,5 +12,5 @@ pub(crate) use representation_lod::{
     RepresentationBand, RepresentationLodFrame, RepresentationLodPolicy, RepresentationLodState,
     RepresentationObject, RepresentationWeights,
 };
-pub(crate) use ring_lod::{CellId, RingLayer, RingPolicy, RingSet};
+pub(crate) use ring_lod::{CellId, RingGridSpec, RingLayer, RingPolicy, RingSet};
 pub(crate) use world_runtime::{WorldBuildStage, WorldRuntime};

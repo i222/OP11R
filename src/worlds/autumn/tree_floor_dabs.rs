@@ -2,6 +2,7 @@
 
 use glam::{Vec2, Vec3};
 
+use super::litter_palette;
 use crate::{
     engine::contracts::layout::{WorldLayout, WorldTier},
     engine::contracts::surface::SurfaceRaster,
@@ -15,18 +16,7 @@ const TREE_RING_MIN: f32 = 1.70;
 const TREE_RING_MAX: f32 = 9.20;
 const PATH_GAP: f32 = 0.72;
 
-const TREE_FLOOR_PALETTE: [Vec3; 8] = [
-    Vec3::new(0.20, 0.29, 0.075),
-    Vec3::new(0.31, 0.34, 0.075),
-    Vec3::new(0.44, 0.31, 0.055),
-    Vec3::new(0.60, 0.26, 0.035),
-    Vec3::new(0.74, 0.39, 0.050),
-    Vec3::new(0.86, 0.56, 0.080),
-    Vec3::new(0.34, 0.22, 0.040),
-    Vec3::new(0.25, 0.38, 0.095),
-];
-
-pub fn generate(surface: &SurfaceRaster, world_layout: &WorldLayout) -> Vec<Dab> {
+pub fn generate(surface: &SurfaceRaster, world_layout: &WorldLayout, sun: Vec3) -> Vec<Dab> {
     let mut dabs = Vec::with_capacity(scaled_budget(
         PER_TREE_DAB_TARGET * 3,
         surface.config().dab_density,
@@ -78,18 +68,40 @@ pub fn generate(surface: &SurfaceRaster, world_layout: &WorldLayout) -> Vec<Dab>
                     0.13 + sample(tree_index, index, 3) * 0.22,
                 )
             };
-            let color = TREE_FLOOR_PALETTE[(sample(tree_index, index, 6)
-                * TREE_FLOOR_PALETTE.len() as f32)
-                as usize
-                % TREE_FLOOR_PALETTE.len()];
+            // M4 ports the reference's direct-sun term; M5 will add its tree-shadow factor.
+            let lit = (normal.dot(sun) * 2.4).clamp(0.0, 1.0);
+            let kind = (sample(tree_index, index, 6) * litter_palette::LIGHT.len() as f32) as usize;
+            let other_kind =
+                (sample(tree_index, index, 7) * litter_palette::LIGHT.len() as f32) as usize;
+            let r = [
+                sample(tree_index, index, 10),
+                sample(tree_index, index, 11),
+                sample(tree_index, index, 12),
+                sample(tree_index, index, 13),
+            ];
+            let q = [
+                sample(tree_index, index, 14),
+                sample(tree_index, index, 15),
+                sample(tree_index, index, 16),
+                sample(tree_index, index, 17),
+            ];
+            let color = litter_palette::jitter(
+                litter_palette::paint3(kind, lit, r[0]),
+                Vec3::new(r[3], r[2], r[1]),
+                0.5,
+            );
+            let secondary_color = litter_palette::jitter(
+                litter_palette::paint3(other_kind, lit, q[3]),
+                Vec3::new(q[3], q[2], q[1]),
+                0.5,
+            );
 
             dabs.push(Dab {
                 position: Vec3::new(position.x, surface.height_at(position), position.y),
                 direction,
                 size: Vec2::new(width, length),
                 color,
-                secondary_color: (color * (0.94 + sample(tree_index, index, 4) * 0.18))
-                    .min(Vec3::ONE),
+                secondary_color,
                 seed: sample(tree_index, index, 5),
                 brush_cell: sample(tree_index, index, 9) * 8.0,
                 normal,

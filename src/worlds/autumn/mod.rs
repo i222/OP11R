@@ -10,6 +10,7 @@ pub(crate) mod forest_dabs;
 pub(crate) mod forest_grow;
 #[cfg(test)]
 mod golden;
+pub(crate) mod litter_palette;
 pub(crate) mod path_dabs;
 pub(crate) mod rng;
 pub(crate) mod tree;
@@ -29,7 +30,7 @@ use crate::{
             WorldLayout, WorldObject, WorldObjectKind, WorldRenderPacket, WorldTier,
         },
         paint::{Dab, DabLayerKind},
-        runtime::{RepresentationLodPolicy, WorldRuntime},
+        runtime::{RepresentationLodPolicy, RingGridSpec, WorldRuntime},
         world_source::{WorldBuildOutput, WorldBuildStage, WorldSource},
     },
 };
@@ -48,6 +49,35 @@ impl AutumnWorldBuilder {
     /// character read it from here, so the world owns its light.
     pub(crate) fn sun() -> Vec3 {
         Vec3::new(-0.44, 0.5, -0.75).normalize()
+    }
+
+    /// Reference carpet grid (`floor.js` / `ground.js`), kept at the world
+    /// boundary so the shared renderer only sees an engine-owned policy.
+    pub(crate) fn carpet_ring_spec() -> RingGridSpec {
+        RingGridSpec::new(
+            192,
+            3,
+            0.14,
+            6,
+            Vec2::new(5.0, 9.0),
+            Vec2::splat(4000.0),
+            [0.0, 8.0],
+            true,
+        )
+    }
+
+    /// Reference bracken/fern/grass ring (`growth` in `floor.js`).
+    pub(crate) fn growth_ring_spec() -> RingGridSpec {
+        RingGridSpec::new(
+            96,
+            6,
+            0.42,
+            4,
+            Vec2::new(2.5, 12.0),
+            Vec2::new(60.0, 420.0),
+            [0.0, 4.0],
+            false,
+        )
     }
 
     pub(crate) fn build_runtime(
@@ -87,11 +117,10 @@ impl WorldSource for AutumnWorldBuilder {
         progress(WorldBuildStage::Surface, 1.0);
 
         progress(WorldBuildStage::Layout, 0.0);
+        let sun = Self::sun();
         let wood = match definition.config.path_profile {
             PathProfile::LegacySinusoid => legacy_wood(&surface_raster, definition),
-            PathProfile::ReferenceSpline => {
-                reference_wood(&surface_raster, definition.config, Self::sun())
-            }
+            PathProfile::ReferenceSpline => reference_wood(&surface_raster, definition.config, sun),
         };
         let layout = WorldLayout::from_objects(wood.objects);
         progress(WorldBuildStage::Layout, 1.0);
@@ -119,12 +148,12 @@ impl WorldSource for AutumnWorldBuilder {
             })
             .collect();
         let mut foliage = wood.leaf_dabs;
-        foliage.extend(foliage_dabs::generate(&surface_raster, &layout));
+        foliage.extend(foliage_dabs::generate(&surface_raster, &layout, sun));
         let dab_layers = vec![
             DabLayerPacket::new(DabLayerKind::Tree, wood.tree_dabs),
             DabLayerPacket::new(
                 DabLayerKind::TreeFloor,
-                tree_floor_dabs::generate(&surface_raster, &layout),
+                tree_floor_dabs::generate(&surface_raster, &layout, sun),
             ),
             DabLayerPacket::new(DabLayerKind::Path, path_dabs::generate(&surface_raster)),
             DabLayerPacket::new(DabLayerKind::Foliage, foliage),
@@ -334,7 +363,7 @@ mod tests {
     };
     use crate::engine::contracts::ColliderKind;
     use crate::engine::world::WorldDefinition;
-    use glam::Vec3;
+    use glam::{Vec2, Vec3};
 
     #[test]
     fn the_autumn_sun_is_the_reference_low_sun_as_a_unit_vector() {
@@ -342,6 +371,38 @@ mod tests {
         assert_eq!(sun, Vec3::new(-0.44, 0.5, -0.75).normalize());
         assert!((sun.length() - 1.0).abs() < 1e-6);
         assert!(sun.y > 0.0, "the sun stands above the wood");
+    }
+
+    #[test]
+    fn carpet_ring_uses_the_reference_grid_and_instance_budget() {
+        let spec = AutumnWorldBuilder::carpet_ring_spec();
+        assert_eq!(spec.cells_per_side, 192);
+        assert_eq!(spec.dabs_per_cell, 3);
+        assert_eq!(spec.finest_cell_size, 0.14);
+        assert_eq!(spec.levels, 6);
+        assert_eq!(spec.min_pixels, Vec2::new(5.0, 9.0));
+        assert_eq!(spec.max_pixels, Vec2::splat(4000.0));
+        assert_eq!(spec.brush_cells, [0.0, 8.0]);
+        assert!(spec.independent_dabs);
+        assert_eq!(spec.instances_per_level(), 110_592);
+        assert_eq!(spec.total_instance_slots(), 663_552);
+        assert!((spec.near_distance() - 6.1824).abs() < 1e-5);
+    }
+
+    #[test]
+    fn growth_ring_uses_the_reference_grid_and_instance_budget() {
+        let spec = AutumnWorldBuilder::growth_ring_spec();
+        assert_eq!(spec.cells_per_side, 96);
+        assert_eq!(spec.dabs_per_cell, 6);
+        assert_eq!(spec.finest_cell_size, 0.42);
+        assert_eq!(spec.levels, 4);
+        assert_eq!(spec.min_pixels, Vec2::new(2.5, 12.0));
+        assert_eq!(spec.max_pixels, Vec2::new(60.0, 420.0));
+        assert_eq!(spec.brush_cells, [0.0, 4.0]);
+        assert!(!spec.independent_dabs);
+        assert_eq!(spec.instances_per_level(), 55_296);
+        assert_eq!(spec.total_instance_slots(), 221_184);
+        assert!((spec.near_distance() - 9.2736).abs() < 1e-5);
     }
 
     #[test]

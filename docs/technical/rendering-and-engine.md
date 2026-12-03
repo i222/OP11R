@@ -10,8 +10,9 @@ state; GPU ownership remains inside engine/render and the paint adapters.
 
 Key resources include the camera uniform, offscreen scene color/depth target,
 depth target, shadow maps, brush atlas, terrain buffers, world geometry buffers,
-dab instance buffers, the painted wanderer's triangle buffer with its palette
-uniform and grain texture, and egui resources.
+dab instance buffers, the GPU floor rings' height/classification/noise textures
+and separate carpet/growth uniforms, the painted wanderer's triangle buffer with its
+palette uniform and grain texture, and egui resources.
 
 ## Pass order
 
@@ -19,7 +20,8 @@ uniform and grain texture, and egui resources.
 2. figure shadow depth pass: the debug ring and the painted wanderer's triangles;
 3. sky, terrain underpainting, and batched world geometry, with the debug ring;
 4. painted wanderer triangles (`shaders/figure.wgsl`);
-5. static, ring, and character dab batches (pins, hat, cloak, and the marker);
+5. static, procedural carpet/growth, dynamic, and character dab batches (pins,
+   hat, cloak, and the marker);
 6. finish/raw fullscreen pass;
 7. egui diagnostics;
 8. optional surface readback and presentation.
@@ -37,9 +39,9 @@ dab pass applies coverage, streak, height/impasto, wind/glaze parameters, and
 the shared aerial-perspective contract.
 
 Surface-laid dabs use terrain normals and remain pinned in world coordinates.
-Tree and foliage dabs may use camera-facing semantics. The wanderer's pins, hat,
-and cloak are camera-facing cards written as surface-laid dabs with the eye as
-their normal; the shader ignores their minimum screen size (see
+Tree, foliage, and growth-ring dabs may use camera-facing semantics. The
+wanderer's pins, hat, and cloak are camera-facing cards written as surface-laid
+dabs with the eye as their normal; the shader ignores their minimum screen size (see
 [character paint](character-paint.md)). Camera orbit must not change any dab's
 world anchor. The engine packet carries geometry and dab ranges keyed by stable
 object ID.
@@ -55,10 +57,13 @@ fades a tree as a unit; the foliage layer holds the reference leaves, with the
 ground foliage appended, and fades them per dab in the shader.
 
 Representation LOD uses stable near/middle/far weights and hysteresis. The
-camera-driven carpet and undergrowth rings are separate replacement coverage;
-finite floor dabs use the `FloorStatic` profile near the camera. Haze is a
-configurable parameter set, so a future night configuration can pass
-`HazeSettings::NONE` without a renderer branch.
+carpet and growth rings evaluate their reference grids and stable dab identities
+in WGSL from `instance_index`; they sample the shared surface raster and seeded
+noise sheet, so camera movement does not rebuild or upload CPU dab arrays. The
+legacy CPU ring representatives remain available for diagnostics/tests but are
+not submitted to the renderer. Finite floor dabs use the `FloorStatic` profile
+near the camera. Haze is a configurable parameter set, so a future night
+configuration can pass `HazeSettings::NONE` without a renderer branch.
 
 ## Shadows and resize
 

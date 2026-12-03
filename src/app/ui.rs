@@ -74,7 +74,7 @@ pub(crate) fn draw(state: &mut State, window: &Window) -> UiFrame {
                     .show_header(ui, |ui| {
                         ui.label(
                             egui::RichText::new(format!(
-                                "FPS: {:.1} · CPU: {:.1} ms ({:.0}%) · GPU: {}",
+                                "FPS (1s): {:.1} · CPU: {:.1} ms ({:.0}%) · GPU: {}",
                                 state.displayed_fps,
                                 state.displayed_cpu_frame_ms,
                                 state.displayed_cpu_budget_percent,

@@ -251,6 +251,7 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
         state.auto_capture.complete();
     }
     output.present();
+    state.frame.record_presented_frame(Instant::now());
     if state.auto_capture.take_quit() {
         println!("{}", state.capture_status);
         return false;
