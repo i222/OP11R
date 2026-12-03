@@ -339,7 +339,15 @@ impl State {
             scene_target.color_view(),
             scene_target.depth_view(),
         );
-        let sky_renderer = SkyRenderer::new(&device, format, startup.clear);
+        let sky_strokes = worlds::autumn::sky_dabs::generate();
+        let brush_bind_group_layout = dab_renderer.brush_bind_group_layout();
+        let sky_renderer = SkyRenderer::new(
+            &device,
+            format,
+            startup.clear,
+            &brush_bind_group_layout,
+            &sky_strokes,
+        );
         let egui_context = egui::Context::default();
         let egui_state = egui_winit::State::new(
             egui_context.clone(),
@@ -465,10 +473,11 @@ impl State {
             state.frame.aspect()
         );
         println!(
-            "Dabs: {} instances, selected={}, revision={}, draw_calls=10",
+            "Dabs: {} instances, selected={}, revision={}, draw_calls=12, sky_strokes={}",
             state.dab_batch.len(),
             state.dab_batch.selected(),
-            state.dab_batch.revision()
+            state.dab_batch.revision(),
+            state.sky_renderer.stroke_count()
         );
         println!(
             "Inverse view-projection determinant: {:.6}",

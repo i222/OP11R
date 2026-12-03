@@ -370,24 +370,27 @@ the wanderer's paint. Deviations: `docs/technical/character-paint.md`.
   within ±5% of the reference-derived totals. The litter palettes equal the reference's
   values in a unit test. The user reviews the wood by eye.
 
-Status: in progress. Done in code, and checked against the golden dump at full
-density (`forest_density` and `dab_density` 1.0, High preset): the reference RNG
-and forest loop order (D6); planting (corridor, tiers, species, the landmarks);
-growth (trunk rings and sides, limbs, leaves, bark marks, and the understorey,
-which matches its counts); and the bark and leaf dabs with the reference counts
-per tier, touch sizes, and the per-tree ranges. Tree and leaf colours use the
-reference `paint3` and `jitter` with the sun term only: there are no cast
-shadows, view-dependent backlight, mist, or gust pale-back yet, and the reference
-`lobes` (its shade scene) are not ported.
+Status: implementation and automated budget checks are complete; the current
+High/Metal capture is the visual checkpoint awaiting user review. The reference
+RNG and forest loop order (D6), planting (corridor, tiers, species, landmarks),
+growth (trunk rings and sides, limbs, leaves, bark marks, and understorey), and
+bark/leaf dabs are checked against the golden dump at full forest and dab
+density. Tree and leaf colours use the reference `paint3` and `jitter` with the
+sun term only: cast shadows, view-dependent backlight, mist, gust pale-back, and
+the reference `lobes` (its shade scene) are not ported yet.
 The reference litter palette, `paint3` and `jitter` are tested and used by the
 finite ground-leaf and tree-floor dab generators. Both camera-driven floor rings
 now use the reference carpet/growth grids and `hash4` identities in WGSL; they
 sample the shared height/classification raster and seeded, mipmapped 256² noise
 sheet, with `floor_density` selecting stable subsets. The old CPU ring
-representatives are no longer submitted. Growth is implemented and its reference
-budget is checked; this High/Metal capture is the visual checkpoint. The 2600 sky
-strokes and ±5% layer-total checks remain open, and are separate next steps after
-the user's review.
+representatives are no longer submitted. Growth and carpet GPU slot budgets are
+checked. The sky pass now submits 2,600 GPU-instanced brush strokes generated
+from the reference `rng(515)` stream, with its screen-space size, palette,
+jitter, and brush-cell rules. High-quality tests check each dab layer against
+its expected budget within ±5%; bark and forest-leaf counts are tied to the
+golden totals, while the combined Foliage layer also includes the existing
+33,372 ground-foliage dabs. Stop at this High/Metal visual checkpoint for the
+user's review before starting M5.
 
 ### M5 — Light, shade, mist and finish (L)
 

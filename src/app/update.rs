@@ -107,21 +107,21 @@ pub(crate) fn update(state: &mut State) -> Instant {
     state
         .queue
         .write_buffer(&state.camera_buffer, 0, bytemuck::bytes_of(&camera_uniform));
+    let inverse_view_projection = state
+        .frame
+        .camera
+        .inverse_view_projection(state.frame.aspect());
+    let pixel_scale =
+        2.0 * (state.frame.camera.fov_y_radians * 0.5).tan() / camera_uniform.viewport[1].max(1.0);
     state.sky_renderer.update_camera(
         &state.queue,
-        state
-            .frame
-            .camera
-            .inverse_view_projection(state.frame.aspect()),
-        state.frame.camera.position(),
+        inverse_view_projection,
+        &camera_uniform,
+        pixel_scale,
         render_frame,
     );
-    state.finish_renderer.update_camera(
-        &state.queue,
-        state
-            .frame
-            .camera
-            .inverse_view_projection(state.frame.aspect()),
-    );
+    state
+        .finish_renderer
+        .update_camera(&state.queue, inverse_view_projection);
     cpu_frame_start
 }

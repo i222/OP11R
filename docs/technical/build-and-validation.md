@@ -127,6 +127,20 @@ At High the working tree matches the golden constants: 3109 trees (`TREE_COUNT`)
 tiers 403 / 718 / 1988, bark 106 345 (`BARK_TOTAL`), and 566 332 forest leaves
 (`LEAF_TOTAL`) plus the 33 372 dabs of `foliage_dabs`, which the port does not change.
 
+The M4 High budget test checks every static dab layer within ±5% and also checks
+the reference carpet (663,552 slots), growth (221,184 slots), and sky (2,600
+strokes) budgets. At `floor_density=0.72`, the current static layer targets are
+Tree 106,345; TreeFloor 151,212; Path 4,200; Foliage 599,704; Undergrowth
+12,960; and Flowers 691. Foliage includes the 33,372 existing ground dabs
+alongside the reference forest leaves. `sky.wgsl` is included in the Naga shader
+validation test.
+
+Capture the M4 visual checkpoint on macOS with:
+
+```sh
+cargo run --release -- --no-setup --quality high --resolution 800x500 --clear warm --capture-after 6
+```
+
 Frame intervals are FIFO presentation intervals. On a 60 Hz display, presentation
 comes in steps of about 16.7 ms, so these numbers bound the frame cost from above;
 they do not measure it. Measuring the cost needs GPU timestamp queries (planned for

@@ -388,6 +388,14 @@ impl DabRenderer {
     pub fn brush_debug_views(&self) -> &[wgpu::TextureView] {
         &self.brush_debug_views
     }
+
+    pub fn brush_bind_group_layout(&self) -> wgpu::BindGroupLayout {
+        self.pipeline.get_bind_group_layout(1)
+    }
+
+    pub fn brush_bind_group(&self) -> &wgpu::BindGroup {
+        &self.brush_bind_group
+    }
 }
 
 fn create_texture(device: &wgpu::Device, sheet: &BrushSheet, label: &str) -> wgpu::Texture {

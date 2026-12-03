@@ -13,6 +13,7 @@ mod golden;
 pub(crate) mod litter_palette;
 pub(crate) mod path_dabs;
 pub(crate) mod rng;
+pub(crate) mod sky_dabs;
 pub(crate) mod tree;
 pub(crate) mod tree_dabs;
 pub(crate) mod tree_floor_dabs;
@@ -359,9 +360,10 @@ pub(crate) fn reference_raster() -> &'static SurfaceRaster {
 #[cfg(test)]
 mod tests {
     use super::{
-        AutumnWorldBuilder, COLLIDER_WAY_DISTANCE, WorldSource, WorldTier, forest_grow, tree,
+        AutumnWorldBuilder, COLLIDER_WAY_DISTANCE, DabLayerKind, WorldSource, WorldTier,
+        forest_grow, sky_dabs, tree,
     };
-    use crate::engine::contracts::ColliderKind;
+    use crate::engine::contracts::{ColliderKind, QualityPreset};
     use crate::engine::world::WorldDefinition;
     use glam::{Vec2, Vec3};
 
@@ -447,8 +449,8 @@ mod tests {
     }
 
     #[test]
-    fn reference_wood_places_every_planted_tree_as_an_object() {
-        let definition = WorldDefinition::autumn_stage2();
+    fn high_quality_reference_layers_stay_within_five_percent_of_budget() {
+        let definition = WorldDefinition::autumn_stage2().with_quality(QualityPreset::High);
         let mut progress = |_, _| {};
         let output = AutumnWorldBuilder.build(definition, &mut progress);
 
@@ -456,6 +458,19 @@ mod tests {
             output.layout.objects().len(),
             crate::worlds::autumn::golden::TREE_COUNT
         );
+        for (tier, expected) in WorldTier::ALL
+            .into_iter()
+            .zip(crate::worlds::autumn::golden::TIER_COUNTS)
+        {
+            let actual = output
+                .layout
+                .objects()
+                .iter()
+                .filter(|object| object.tier == tier)
+                .count();
+            assert_eq!(actual, expected, "{tier:?} tree count");
+        }
+
         let render = output.render_packet;
         assert_eq!(
             render.tree_dab_ranges().len(),
@@ -464,6 +479,61 @@ mod tests {
         assert_eq!(
             render.tree_geometry_ranges().len(),
             output.layout.objects().len()
+        );
+
+        // The reference bark and leaf totals are golden-checked; the Foliage
+        // packet also contains 33,372 existing ground-foliage dabs.
+        let layer_budgets = [
+            (DabLayerKind::Terrain, 0),
+            (
+                DabLayerKind::Tree,
+                crate::worlds::autumn::golden::BARK_TOTAL,
+            ),
+            (DabLayerKind::TreeFloor, 151_212),
+            (DabLayerKind::Path, 4_200),
+            (
+                DabLayerKind::Foliage,
+                crate::worlds::autumn::golden::LEAF_TOTAL + 33_372,
+            ),
+            (DabLayerKind::Undergrowth, 12_960),
+            (DabLayerKind::Flowers, 691),
+            (DabLayerKind::Compatibility, 0),
+        ];
+        for (kind, expected) in layer_budgets {
+            let actual = render
+                .dab_layers()
+                .iter()
+                .filter(|layer| layer.kind() == kind)
+                .map(|layer| layer.dabs().len())
+                .sum::<usize>();
+            assert_within_five_percent(&format!("{kind:?} dabs"), actual, expected);
+        }
+
+        assert_within_five_percent(
+            "carpet GPU slots",
+            usize::try_from(AutumnWorldBuilder::carpet_ring_spec().total_instance_slots())
+                .expect("the reference carpet slot budget fits usize"),
+            663_552,
+        );
+        assert_within_five_percent(
+            "growth GPU slots",
+            usize::try_from(AutumnWorldBuilder::growth_ring_spec().total_instance_slots())
+                .expect("the reference growth slot budget fits usize"),
+            221_184,
+        );
+        assert_within_five_percent(
+            "sky strokes",
+            sky_dabs::generate().len(),
+            sky_dabs::REFERENCE_STROKE_COUNT,
+        );
+    }
+
+    fn assert_within_five_percent(label: &str, actual: usize, expected: usize) {
+        let tolerance = expected as f64 * 0.05;
+        let difference = actual.abs_diff(expected) as f64;
+        assert!(
+            difference <= tolerance,
+            "{label}: actual={actual}, expected={expected}, tolerance=±{tolerance:.1}"
         );
     }
 

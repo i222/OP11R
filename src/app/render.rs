@@ -156,7 +156,9 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        state.sky_renderer.render(&mut _render_pass);
+        state
+            .sky_renderer
+            .render(&mut _render_pass, state.dab_renderer.brush_bind_group());
         state
             .terrain_renderer
             .render(&mut _render_pass, &state.camera_bind_group);

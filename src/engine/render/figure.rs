@@ -316,11 +316,12 @@ mod tests {
     /// The figure's shaders are parsed and validated with the same naga that wgpu uses, so a WGSL mistake fails
     /// `cargo test` rather than the first frame.
     #[test]
-    fn figure_and_dab_shaders_parse_and_validate() {
+    fn figure_dab_and_sky_shaders_parse_and_validate() {
         for (name, source) in [
             ("figure.wgsl", include_str!("../../../shaders/figure.wgsl")),
             ("shadow.wgsl", include_str!("../../../shaders/shadow.wgsl")),
             ("dab.wgsl", include_str!("../../../shaders/dab.wgsl")),
+            ("sky.wgsl", include_str!("../../../shaders/sky.wgsl")),
         ] {
             let module =
                 wgsl::parse_str(source).unwrap_or_else(|error| panic!("{name}: {error:?}"));
