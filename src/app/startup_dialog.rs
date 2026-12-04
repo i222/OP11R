@@ -252,11 +252,16 @@ impl StartupDialog {
                                 }
                             });
                             ui.small(format!(
-                                "{} · raster {} · {} FPS · shadows {} · MSAA request {}x",
+                                "{} · raster {} · {} FPS · shadows {} · sun shafts {} · MSAA request {}x",
                                 draft.quality_label(),
                                 draft.settings.surface_resolution,
                                 draft.settings.max_fps,
                                 if draft.settings.shadows { "on" } else { "off" },
+                                if draft.quality.sun_shafts_enabled_by_default() {
+                                    "on"
+                                } else {
+                                    "off"
+                                },
                                 if draft.msaa_enabled { 4 } else { 1 }
                             ));
 

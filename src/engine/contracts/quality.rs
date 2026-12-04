@@ -32,6 +32,10 @@ impl QualityPreset {
         !matches!(self, Self::Low)
     }
 
+    pub const fn sun_shafts_enabled_by_default(self) -> bool {
+        !matches!(self, Self::Low)
+    }
+
     pub const fn settings(self) -> QualitySettings {
         match self {
             Self::Low => QualitySettings {
@@ -145,5 +149,12 @@ mod tests {
         assert!(!QualityPreset::Low.msaa_enabled_by_default());
         assert!(QualityPreset::Balanced.msaa_enabled_by_default());
         assert!(QualityPreset::High.msaa_enabled_by_default());
+    }
+
+    #[test]
+    fn sun_shafts_are_disabled_only_for_the_low_preset() {
+        assert!(!QualityPreset::Low.sun_shafts_enabled_by_default());
+        assert!(QualityPreset::Balanced.sun_shafts_enabled_by_default());
+        assert!(QualityPreset::High.sun_shafts_enabled_by_default());
     }
 }

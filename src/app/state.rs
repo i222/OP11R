@@ -372,10 +372,12 @@ impl State {
         );
         let finish_renderer = FinishRenderer::new(
             &device,
+            &queue,
             format,
             scene_target.color_view(),
             scene_target.depth_view(),
-            shadow_renderer.shadow_view(),
+            &shadow_renderer,
+            startup.quality.sun_shafts_enabled_by_default(),
         );
         let sky_strokes = worlds::autumn::sky_dabs::generate();
         let brush_bind_group_layout = dab_renderer.brush_bind_group_layout();
@@ -635,7 +637,7 @@ impl State {
             &self.device,
             self.scene_target.color_view(),
             self.scene_target.depth_view(),
-            self.shadow_renderer.shadow_view(),
+            &self.shadow_renderer,
         );
         self.surface.configure(&self.device, &self.config);
     }

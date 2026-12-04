@@ -124,8 +124,11 @@ pub(crate) fn update(state: &mut State) -> Instant {
         pixel_scale,
         render_frame,
     );
-    state
-        .finish_renderer
-        .update_camera(&state.queue, inverse_view_projection);
+    state.finish_renderer.update_camera(
+        &state.queue,
+        inverse_view_projection,
+        camera_position,
+        &state.shadow_renderer,
+    );
     cpu_frame_start
 }

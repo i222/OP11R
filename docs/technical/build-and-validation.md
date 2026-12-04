@@ -128,6 +128,10 @@ are enabled. This confirms the receiver path is active, but individual
 crown-lobe shadows are not yet cleanly separable from trunk and branch shadows;
 keep user visual acceptance open. Figure triangles remain outside the
 world-map receiver path.
+For sun shafts, toggle finish with `4`: `sun_shafts=false` is expected on Low
+and `true` on Balanced/High. The finish shader integrates 22 jittered samples
+along each view ray, up to 85 m, using exponential attenuation, both shadow
+maps, and the shared noise sheet for streak modulation. Raw mode shows no shafts.
 
 For the painted wanderer, compare the body, hat, cloak and pins with the
 reference views `start`, `close` and `back`, and check the cloak while running.

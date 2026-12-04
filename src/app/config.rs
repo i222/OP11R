@@ -256,7 +256,7 @@ impl StartupConfig {
 
     pub fn summary(self) -> String {
         format!(
-            "world={} resolution={} quality={} ({}) msaa_requested={}x dab_density={:.2} floor_density={:.2} forest_density={:.2} max_fps={} shadows={} clear={}",
+            "world={} resolution={} quality={} ({}) msaa_requested={}x dab_density={:.2} floor_density={:.2} forest_density={:.2} max_fps={} shadows={} sun_shafts={} clear={}",
             self.world.label(),
             self.resolution.label(),
             self.quality_label(),
@@ -267,6 +267,7 @@ impl StartupConfig {
             self.quality_settings.forest_density,
             self.quality_settings.max_fps,
             self.quality_settings.shadows,
+            self.quality.sun_shafts_enabled_by_default(),
             self.clear.name
         )
     }

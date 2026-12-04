@@ -57,6 +57,8 @@ pub struct ShadowRenderer {
     receiver_bind_group: wgpu::BindGroup,
     shadow_config: ShadowConfig,
     sun_direction: Vec3,
+    world_light_view_projection: Mat4,
+    figure_light_view_projection: Mat4,
     figure_focus: Vec3,
     world_shadow_cache: WorldShadowCache,
     enabled: bool,
@@ -239,6 +241,8 @@ impl ShadowRenderer {
             receiver_bind_group,
             shadow_config,
             sun_direction,
+            world_light_view_projection,
+            figure_light_view_projection,
             figure_focus,
             world_shadow_cache: WorldShadowCache::default(),
             enabled: true,
@@ -261,6 +265,22 @@ impl ShadowRenderer {
         &self.figure_shadow_view
     }
 
+    pub fn sun_direction(&self) -> Vec3 {
+        self.sun_direction
+    }
+
+    pub fn world_light_view_projection(&self) -> Mat4 {
+        self.world_light_view_projection
+    }
+
+    pub fn figure_light_view_projection(&self) -> Mat4 {
+        self.figure_light_view_projection
+    }
+
+    pub fn depth_bias(&self) -> f32 {
+        self.shadow_config.depth_bias
+    }
+
     pub fn shadow_camera_bind_group(&self) -> &wgpu::BindGroup {
         &self.shadow_camera_bind_group
     }
@@ -274,12 +294,12 @@ impl ShadowRenderer {
             return;
         }
 
-        let light_view_projection = figure_light_view_projection(
+        let figure_light_view_projection = figure_light_view_projection(
             self.sun_direction,
             focus,
             self.shadow_config.figure_camera,
-        )
-        .to_cols_array_2d();
+        );
+        let light_view_projection = figure_light_view_projection.to_cols_array_2d();
         let camera_uniform = ShadowCameraUniform {
             light_view_projection,
         };
@@ -293,6 +313,7 @@ impl ShadowRenderer {
             RECEIVER_FIGURE_MATRIX_OFFSET,
             bytemuck::bytes_of(&light_view_projection),
         );
+        self.figure_light_view_projection = figure_light_view_projection;
         self.figure_focus = focus;
     }
 
