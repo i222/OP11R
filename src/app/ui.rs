@@ -76,7 +76,7 @@ pub(crate) fn draw(state: &mut State, window: &Window) -> UiFrame {
                             egui::RichText::new(format!(
                                 "FPS (1s): {:.1} · CPU: {:.1} ms ({:.0}%) · GPU: {}",
                                 state.displayed_fps,
-                                state.displayed_cpu_frame_ms,
+                                state.cpu_timings.frame_ms,
                                 state.displayed_cpu_budget_percent,
                                 if state.gpu_timing_supported {
                                     "not sampled"
@@ -101,6 +101,13 @@ pub(crate) fn draw(state: &mut State, window: &Window) -> UiFrame {
                             "{} · {}",
                             project::DISPLAY_NAME,
                             project::SCENE_LABEL
+                        ));
+                        ui.small(format!(
+                            "CPU phases (ms): update {:.1} · UI {:.1} · render/submit {:.1} · capture {:.1}",
+                            state.cpu_timings.update_ms,
+                            state.cpu_timings.ui_ms,
+                            state.cpu_timings.render_submit_ms,
+                            state.cpu_timings.capture_ms,
                         ));
                         ui.small(format!(
                             "Character: {} · {}",

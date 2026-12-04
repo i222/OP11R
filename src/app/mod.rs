@@ -14,6 +14,7 @@ pub(crate) mod render;
 pub(crate) mod replay;
 pub(crate) mod startup_dialog;
 pub(crate) mod state;
+mod timing;
 pub(crate) mod ui;
 pub(crate) mod update;
 

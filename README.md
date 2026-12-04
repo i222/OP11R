@@ -103,7 +103,9 @@ Sun shafts use 22 view-ray samples over up to 85 m; they are
 enabled on Balanced/High, disabled on Low, and visible in finish mode (`4` after
 Backquote). Haze keeps the thinner `0.0075` density by default; the startup
 dialog can select the reference `0.0105` density, and choosing a quality preset
-resets that option.
+resets that option. Runtime diagnostics now split last-frame CPU-side elapsed
+time into update, UI, render/submit, capture, and full-frame values; GPU
+execution timing remains an M7 task.
 
 Detailed plan: [Stage 3 Autumn parity plan](docs/plans/stage-3-autumn-parity-plan.md).
 

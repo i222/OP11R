@@ -289,10 +289,11 @@ pub(crate) fn runtime_debug_text(state: &State) -> String {
         .replace("ring_undergrowth=", "ring_undergrowth_cpu=")
         .replace("ring_dabs=", "procedural_growth_slots=");
     format!(
-        "{runtime_text}\nprocedural_carpet_slots={} floor_density={:.2} sky_strokes={}",
+        "{runtime_text}\nprocedural_carpet_slots={} floor_density={:.2} sky_strokes={}\n{}",
         state.dab_renderer.procedural_carpet_instance_count(),
         state.startup.quality_settings.floor_density,
         state.sky_renderer.stroke_count(),
+        state.cpu_timings.diagnostics_fields(),
     )
 }
 

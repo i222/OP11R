@@ -183,8 +183,12 @@ cargo run --release -- --no-setup --quality high --resolution 800x500 --clear wa
 
 Frame intervals are FIFO presentation intervals. On a 60 Hz display, presentation
 comes in steps of about 16.7 ms, so these numbers bound the frame cost from above;
-they do not measure it. Measuring the cost needs GPU timestamp queries (planned for
-M7) or an uncapped presentation mode, which is not a flag yet.
+they do not measure it. Runtime diagnostics report last-frame CPU-side elapsed
+time for update, UI preparation, render command encoding/submission, capture
+readback/PNG writing (zero on ordinary frames), and the whole frame. Render
+submission includes surface acquisition and `queue.submit`; it does not measure
+GPU execution. GPU timestamp queries and sustained performance targets remain
+in M7.
 
 ## Assets
 

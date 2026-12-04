@@ -15,8 +15,7 @@ use crate::{
     },
 };
 
-pub(crate) fn update(state: &mut State) -> Instant {
-    let cpu_frame_start = Instant::now();
+pub(crate) fn update(state: &mut State) {
     state.frame.tick(Instant::now());
     state.replay.update(state.frame.dt, &mut state.physics);
     // The camera decides what "forward" means; the wanderer then moves relative to it.
@@ -130,5 +129,4 @@ pub(crate) fn update(state: &mut State) -> Instant {
         camera_position,
         &state.shadow_renderer,
     );
-    cpu_frame_start
 }

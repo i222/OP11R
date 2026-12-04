@@ -11,6 +11,7 @@ use std::{
 
 use glam::Vec3;
 
+use super::timing::CpuPhaseTimings;
 use crate::{
     app::{
         capture::AutoCapture,
@@ -63,7 +64,7 @@ pub(crate) struct State {
     pub(super) clipboard: Option<arboard::Clipboard>,
     pub(super) copy_status: String,
     pub(super) displayed_fps: f32,
-    pub(super) displayed_cpu_frame_ms: f32,
+    pub(super) cpu_timings: CpuPhaseTimings,
     pub(super) displayed_cpu_budget_percent: f32,
     pub(super) displayed_runtime_debug: String,
     pub(super) last_fps_display_update: Instant,
@@ -440,7 +441,7 @@ impl State {
             clipboard: arboard::Clipboard::new().ok(),
             copy_status: String::new(),
             displayed_fps: 0.0,
-            displayed_cpu_frame_ms: 0.0,
+            cpu_timings: CpuPhaseTimings::default(),
             displayed_cpu_budget_percent: 0.0,
             displayed_runtime_debug: String::new(),
             last_fps_display_update: Instant::now(),

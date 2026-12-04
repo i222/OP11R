@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crate::app::{
     capture::{self, SurfaceCapture},
     state::State,
+    timing::elapsed_ms_since,
     ui, update,
 };
 use winit::window::Window;
@@ -18,7 +19,13 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
         return true;
     }
 
-    let cpu_frame_start = update::update(state);
+    let cpu_frame_start = Instant::now();
+    let cpu_update_start = Instant::now();
+    update::update(state);
+    state.cpu_timings.update_ms = elapsed_ms_since(cpu_update_start);
+    state.cpu_timings.capture_ms = 0.0;
+
+    let cpu_ui_start = Instant::now();
     let ui = ui::draw(state, window);
     let full_output = ui.full_output;
     let auto_capture_due = state.auto_capture.is_due(Instant::now());
@@ -48,23 +55,29 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
         &paint_jobs,
         &screen_descriptor,
     );
+    state.cpu_timings.ui_ms = elapsed_ms_since(cpu_ui_start);
 
+    let cpu_render_submit_start = Instant::now();
     let output = match state.surface.get_current_texture() {
         Ok(output) => output,
         Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
             state.surface.configure(&state.device, &state.config);
+            record_incomplete_frame(state, cpu_frame_start, cpu_render_submit_start);
             return true;
         }
         Err(wgpu::SurfaceError::Timeout) => {
             eprintln!("surface acquisition timed out");
+            record_incomplete_frame(state, cpu_frame_start, cpu_render_submit_start);
             return true;
         }
         Err(wgpu::SurfaceError::OutOfMemory) => {
             eprintln!("surface acquisition failed: out of memory");
+            record_incomplete_frame(state, cpu_frame_start, cpu_render_submit_start);
             return false;
         }
         Err(error) => {
             eprintln!("surface acquisition failed: {error}");
+            record_incomplete_frame(state, cpu_frame_start, cpu_render_submit_start);
             return true;
         }
     };
@@ -248,22 +261,16 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
     state
         .queue
         .submit(egui_command_buffers.into_iter().chain([encoder.finish()]));
+    state.cpu_timings.render_submit_ms = elapsed_ms_since(cpu_render_submit_start);
+    let mut capture_path = None;
     if let Some(capture) = capture {
+        let cpu_capture_start = Instant::now();
         state.capture_status = match capture.save(&state.device, state.config.format) {
             Ok(path) => {
                 state.capture_feedback = Some("Screenshot saved");
                 state.capture_feedback_until = Some(Instant::now() + Duration::from_secs(2));
-                match capture::save_runtime_report(&path, &state.displayed_runtime_debug) {
-                    Ok(runtime_path) => format!(
-                        "Saved screenshot: {} · runtime: {}",
-                        path.display(),
-                        runtime_path.display()
-                    ),
-                    Err(error) => format!(
-                        "Saved screenshot: {} · runtime error: {error}",
-                        path.display()
-                    ),
-                }
+                capture_path = Some(path.clone());
+                format!("Saved screenshot: {}", path.display())
             }
             Err(error) => {
                 state.capture_feedback = Some("Screenshot failed");
@@ -271,23 +278,47 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
                 format!("Screenshot error: {error}")
             }
         };
+        state.cpu_timings.capture_ms = elapsed_ms_since(cpu_capture_start);
     }
     if auto_capture_due {
         state.auto_capture.complete();
     }
     output.present();
     state.frame.record_presented_frame(Instant::now());
+    record_cpu_frame_total(state, cpu_frame_start);
+    if let Some(path) = capture_path {
+        state.displayed_runtime_debug = super::diagnostics::runtime_debug_text(state);
+        state.capture_status =
+            match capture::save_runtime_report(&path, &state.displayed_runtime_debug) {
+                Ok(runtime_path) => format!(
+                    "Saved screenshot: {} · runtime: {}",
+                    path.display(),
+                    runtime_path.display()
+                ),
+                Err(error) => format!(
+                    "Saved screenshot: {} · runtime error: {error}",
+                    path.display()
+                ),
+            };
+    }
     if state.auto_capture.take_quit() {
         println!("{}", state.capture_status);
         return false;
     }
-    let cpu_frame_ms = cpu_frame_start.elapsed().as_secs_f32() * 1000.0;
+    true
+}
+
+fn record_incomplete_frame(state: &mut State, frame_start: Instant, render_submit_start: Instant) {
+    state.cpu_timings.render_submit_ms = elapsed_ms_since(render_submit_start);
+    record_cpu_frame_total(state, frame_start);
+}
+
+fn record_cpu_frame_total(state: &mut State, frame_start: Instant) {
+    state.cpu_timings.frame_ms = elapsed_ms_since(frame_start);
     let cpu_budget_ms = state.frame_interval.as_secs_f32() * 1000.0;
-    state.displayed_cpu_frame_ms = cpu_frame_ms;
     state.displayed_cpu_budget_percent = if cpu_budget_ms > 0.0 {
-        cpu_frame_ms / cpu_budget_ms * 100.0
+        state.cpu_timings.frame_ms / cpu_budget_ms * 100.0
     } else {
         0.0
     };
-    true
 }
