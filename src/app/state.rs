@@ -11,7 +11,10 @@ use std::{
 
 use glam::Vec3;
 
-use super::timing::CpuPhaseTimings;
+use super::{
+    gpu_timing::{GpuFrameTiming, timestamp_query_features},
+    timing::CpuPhaseTimings,
+};
 use crate::{
     app::{
         capture::AutoCapture,
@@ -65,12 +68,12 @@ pub(crate) struct State {
     pub(super) copy_status: String,
     pub(super) displayed_fps: f32,
     pub(super) cpu_timings: CpuPhaseTimings,
+    pub(super) gpu_timing: GpuFrameTiming,
     pub(super) displayed_cpu_budget_percent: f32,
     pub(super) displayed_runtime_debug: String,
     pub(super) last_fps_display_update: Instant,
     pub(super) adapter_name: String,
     pub(super) backend_name: String,
-    pub(super) gpu_timing_supported: bool,
     pub(super) world_runtime: WorldRuntime,
     pub(super) world_sun: Vec3,
     pub(super) dab_batch: DabBatch,
@@ -183,10 +186,13 @@ impl State {
         let adapter_info = adapter.get_info();
         let adapter_features = adapter.features();
         let adapter_limits = adapter.limits();
+        let gpu_timing_features =
+            timestamp_query_features(adapter_features).unwrap_or(wgpu::Features::empty());
+        let gpu_timing_supported = !gpu_timing_features.is_empty();
 
         let device_descriptor = wgpu::DeviceDescriptor {
             label: Some("stage-01-device"),
-            required_features: wgpu::Features::empty(),
+            required_features: gpu_timing_features,
             required_limits: adapter_limits.clone(),
             memory_hints: wgpu::MemoryHints::Performance,
             ..Default::default()
@@ -196,6 +202,7 @@ impl State {
             .request_device(&device_descriptor)
             .await
             .map_err(|error| format!("failed to create device: {error}"))?;
+        let gpu_timing = GpuFrameTiming::new(&device, &queue, gpu_timing_supported);
 
         let capabilities = surface.get_capabilities(&adapter);
         let format = capabilities
@@ -442,12 +449,12 @@ impl State {
             copy_status: String::new(),
             displayed_fps: 0.0,
             cpu_timings: CpuPhaseTimings::default(),
+            gpu_timing,
             displayed_cpu_budget_percent: 0.0,
             displayed_runtime_debug: String::new(),
             last_fps_display_update: Instant::now(),
             adapter_name: adapter_info.name.clone(),
             backend_name: format!("{:?}", adapter_info.backend),
-            gpu_timing_supported: adapter_features.contains(wgpu::Features::TIMESTAMP_QUERY),
             world_runtime,
             world_sun,
             dab_batch,
@@ -507,10 +514,7 @@ impl State {
         );
         println!("Scale factor: {:.2}", state.scale_factor);
         println!("MSAA: {}", state.msaa_status());
-        println!(
-            "Timestamp queries: {}",
-            adapter_features.contains(wgpu::Features::TIMESTAMP_QUERY)
-        );
+        println!("Timestamp queries: {}", state.gpu_timing.is_supported());
         println!(
             "Limits: max_texture_dimension_2d={}, max_bind_groups={}",
             adapter_limits.max_texture_dimension_2d, adapter_limits.max_bind_groups

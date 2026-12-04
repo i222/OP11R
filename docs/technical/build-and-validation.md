@@ -187,8 +187,17 @@ they do not measure it. Runtime diagnostics report last-frame CPU-side elapsed
 time for update, UI preparation, render command encoding/submission, capture
 readback/PNG writing (zero on ordinary frames), and the whole frame. Render
 submission includes surface acquisition and `queue.submit`; it does not measure
-GPU execution. GPU timestamp queries and sustained performance targets remain
-in M7.
+GPU execution. When the adapter supports both `TIMESTAMP_QUERY` and
+`TIMESTAMP_QUERY_INSIDE_ENCODERS`, the renderer writes GPU timestamps around
+shadow, scene, depth-resolve, finish, and UI passes. It resolves the pair into a
+readback buffer asynchronously, allows at most one sample in flight, and reports
+the latest completed `gpu_ms` and its `gpu_budget_percent` without blocking
+ordinary frames. The percentage uses the selected preset's target frame interval.
+Unsupported adapters report `gpu_timestamp_queries=unavailable` and `gpu_ms=n/a`;
+CPU phase timings remain available. This is a per-frame diagnostic, not a
+sustained benchmark; encoder timestamp boundaries are best-effort and may be
+reordered by the driver. The 60-second preset runs and performance targets
+remain in M7.
 
 ## Assets
 

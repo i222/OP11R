@@ -105,8 +105,10 @@ enabled on Balanced/High, disabled on Low, and visible in finish mode (`4` after
 Backquote). Haze keeps the thinner `0.0075` density by default; the startup
 dialog can select the reference `0.0105` density, and choosing a quality preset
 resets that option. Runtime diagnostics now split last-frame CPU-side elapsed
-time into update, UI, render/submit, capture, and full-frame values; GPU
-execution timing remains an M7 task.
+time into update, UI, render/submit, capture, and full-frame values; approximate
+GPU time and its share of the preset frame budget are sampled with wgpu
+timestamp queries when supported. Unsupported adapters show `GPU: n/a` while
+keeping the CPU timings; sustained performance targets remain part of M7.
 
 M6 uses CPU `WorldWind` for the reference `gustAt` and `0.4 + 3.2·gust²` air
 field in cloak physics and falling-leaf motion/visibility. In WGSL,

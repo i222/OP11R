@@ -78,11 +78,9 @@ pub(crate) fn draw(state: &mut State, window: &Window) -> UiFrame {
                                 state.displayed_fps,
                                 state.cpu_timings.frame_ms,
                                 state.displayed_cpu_budget_percent,
-                                if state.gpu_timing_supported {
-                                    "not sampled"
-                                } else {
-                                    "n/a"
-                                }
+                                state.gpu_timing.display_label(
+                                    state.frame_interval.as_secs_f32() * 1000.0,
+                                )
                             ))
                             .color(egui::Color32::from_rgb(210, 235, 215))
                             .strong(),

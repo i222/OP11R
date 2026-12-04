@@ -108,7 +108,10 @@ crown lobes отбрасывают тени через отдельные элл
 `0.0105`.
 Любой quality preset возвращает плотность к `0.0075`. В runtime diagnostics
 отдельно отображается CPU wall-clock последнего кадра: update, UI,
-render/submit, capture и кадр целиком; замер выполнения на GPU остаётся задачей M7.
+render/submit, capture и кадр целиком. Примерное время GPU и доля бюджета
+кадра preset берутся из wgpu timestamp queries, если адаптер их поддерживает;
+иначе показывается `GPU: n/a`, а CPU-тайминги остаются доступны. Устойчивые
+performance-замеры остаются задачей M7.
 
 В M6 CPU `WorldWind` задаёт reference `gustAt` и поле `0.4 + 3.2·gust²` для
 физики плаща и движения/видимости падающих листьев. В WGSL функция

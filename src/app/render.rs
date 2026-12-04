@@ -19,6 +19,7 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
         return true;
     }
 
+    state.gpu_timing.poll(&state.device);
     let cpu_frame_start = Instant::now();
     let cpu_update_start = Instant::now();
     update::update(state);
@@ -97,6 +98,7 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
         }
         None
     };
+    let gpu_timing_sample = state.gpu_timing.write_start(&mut encoder);
 
     if state.shadow_renderer.is_enabled() {
         if state.shadow_renderer.world_shadow_needs_render() {
@@ -250,9 +252,11 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
             &screen_descriptor,
         );
     }
+    state.gpu_timing.write_end(&mut encoder, gpu_timing_sample);
     if let Some(capture) = capture.as_ref() {
         capture.encode(&mut encoder, &output.texture);
     }
+    state.gpu_timing.resolve(&mut encoder, gpu_timing_sample);
 
     for texture_id in &full_output.textures_delta.free {
         state.egui_renderer.free_texture(texture_id);
@@ -262,6 +266,7 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
         .queue
         .submit(egui_command_buffers.into_iter().chain([encoder.finish()]));
     state.cpu_timings.render_submit_ms = elapsed_ms_since(cpu_render_submit_start);
+    state.gpu_timing.map_after_submit(gpu_timing_sample);
     let mut capture_path = None;
     if let Some(capture) = capture {
         let cpu_capture_start = Instant::now();
@@ -279,6 +284,9 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
             }
         };
         state.cpu_timings.capture_ms = elapsed_ms_since(cpu_capture_start);
+    }
+    if capture_path.is_some() {
+        state.gpu_timing.poll(&state.device);
     }
     if auto_capture_due {
         state.auto_capture.complete();

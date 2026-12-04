@@ -8,6 +8,7 @@ pub(crate) mod config;
 pub(crate) mod controls;
 pub(crate) mod debug_icons;
 pub(crate) mod diagnostics;
+mod gpu_timing;
 pub(crate) mod input;
 pub(crate) mod project;
 pub(crate) mod render;

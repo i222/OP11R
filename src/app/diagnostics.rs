@@ -1,7 +1,7 @@
 //! Runtime diagnostics and clipboard export.
 //!
-//! Diagnostics read the stable CPU/runtime contracts exposed by [`State`];
-//! they do not participate in world generation or GPU resource creation.
+//! Diagnostics read CPU/runtime contracts and the latest GPU timing sample from
+//! [`State`]; they do not participate in world generation or GPU resource creation.
 
 use crate::{
     app::{project, state::State},
@@ -289,11 +289,14 @@ pub(crate) fn runtime_debug_text(state: &State) -> String {
         .replace("ring_undergrowth=", "ring_undergrowth_cpu=")
         .replace("ring_dabs=", "procedural_growth_slots=");
     format!(
-        "{runtime_text}\nprocedural_carpet_slots={} floor_density={:.2} sky_strokes={}\n{}",
+        "{runtime_text}\nprocedural_carpet_slots={} floor_density={:.2} sky_strokes={}\n{}\n{}",
         state.dab_renderer.procedural_carpet_instance_count(),
         state.startup.quality_settings.floor_density,
         state.sky_renderer.stroke_count(),
         state.cpu_timings.diagnostics_fields(),
+        state
+            .gpu_timing
+            .diagnostics_fields(state.frame_interval.as_secs_f32() * 1000.0),
     )
 }
 

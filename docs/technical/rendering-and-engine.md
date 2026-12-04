@@ -135,8 +135,9 @@ The static world map is rendered once per world and reused; a dedicated shadow
 vertex buffer keeps camera-driven color-LOD fades from invalidating it. The
 figure map remains dynamic and is rendered each enabled frame.
 The logical Depth32 footprint is 10.25 MiB on Low and 40.25 MiB on Balanced/High;
-runtime diagnostics report this estimate. Full-scene performance profiling
-is deferred to M7.
+runtime diagnostics report this estimate. They also report the latest completed
+approximate GPU frame time and its share of the preset budget when timestamp-query
+features are supported; sustained full-scene performance profiling remains in M7.
 
 Autumn supplies one normalized sun direction through `AutumnWorldBuilder::sun()`.
 The app passes it to the sky, terrain and haze frame, figure paint, and both
