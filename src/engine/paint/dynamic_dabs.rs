@@ -7,7 +7,11 @@ use crate::{
     engine::paint::{Dab, DabDynamics, DabSemantics},
     engine::physics::PlayerSnapshot,
     engine::physics::movement,
-    engine::world::seed::{GenerationContext, SeedDomain},
+    engine::world::{
+        WorldWind,
+        seed::{GenerationContext, SeedDomain},
+        smoothstep,
+    },
 };
 
 #[allow(dead_code)]
@@ -16,6 +20,8 @@ const FALLING_LEAF_COUNT: usize = 384;
 const KICK_PARTICLE_COUNT: usize = 96;
 const LEAF_BOX_XZ: f32 = 64.0;
 const LEAF_BOX_Y: f32 = 24.0;
+/// Keeps leaf drift at 0.35 m/s when reference air speed is 1.2 m/s.
+const LEAF_WIND_DRIFT_SCALE: f32 = 0.35 / 1.2;
 
 const LEAF_PALETTE: [Vec3; 4] = [
     Vec3::new(0.95, 0.68, 0.16),
@@ -140,7 +146,7 @@ impl DynamicDabField {
         surface: &SurfaceRaster,
     ) {
         let base_y = ground_y + 0.6;
-        let wind = Vec2::new(0.8, 0.6);
+        let wind = WorldWind::new(time);
         for leaf in &self.leaves {
             let local_x = wrap(
                 leaf.offset.x + leaf.drift.x * time + (time * 0.71 + leaf.phase).sin() * 0.6,
@@ -151,13 +157,19 @@ impl DynamicDabField {
                 LEAF_BOX_XZ,
             ) - LEAF_BOX_XZ * 0.5;
             let local_y = wrap(leaf.offset.y - leaf.speed * time, LEAF_BOX_Y);
-            let position = Vec3::new(
-                camera_position.x + local_x + wind.x * time * 0.35,
+            let mut position = Vec3::new(
+                camera_position.x + local_x,
                 base_y + local_y,
-                camera_position.z + local_z + wind.y * time * 0.35,
+                camera_position.z + local_z,
             );
+            let gust = wind.gust_at(Vec2::new(position.x, position.z));
+            let air = wind.air_at(position);
+            position.x += air.x * time * LEAF_WIND_DRIFT_SCALE;
+            position.z += air.z * time * LEAF_WIND_DRIFT_SCALE;
             let ground = surface.height_at(Vec2::new(position.x, position.z)) + 0.04;
-            let alive = ((position.y - ground) / 0.65).clamp(0.0, 1.0);
+            let gust_threshold = leaf.phase / TAU * 0.75;
+            let gust_alive = smoothstep(gust_threshold - 0.08, gust_threshold + 0.05, gust + 0.2);
+            let alive = ((position.y - ground) / 0.65).clamp(0.0, 1.0) * gust_alive;
             if alive <= 0.001 {
                 continue;
             }
@@ -336,8 +348,14 @@ mod tests {
 
         assert_eq!(first_dabs.len(), second_dabs.len());
         assert_eq!(
-            first_dabs.first().map(|dab| dab.position),
-            second_dabs.first().map(|dab| dab.position)
+            first_dabs
+                .iter()
+                .map(|dab| dab.position)
+                .collect::<Vec<_>>(),
+            second_dabs
+                .iter()
+                .map(|dab| dab.position)
+                .collect::<Vec<_>>()
         );
         assert_eq!(first.falling_leaf_count(), 384);
     }

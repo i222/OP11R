@@ -14,7 +14,7 @@ use crate::engine::{
     character::skin::CharacterSkin,
     contracts::figure::{FigureVertex, PALETTE_CLOAK},
     paint::Dab,
-    world::perlin,
+    world::WorldWind,
 };
 
 const COLS: usize = 19;
@@ -29,8 +29,6 @@ const MAX_STEPS: usize = 6;
 const PASSES: usize = 7;
 /// Squares of cloth, each of which gets a dab.
 const SQUARES: usize = (COLS - 1) * (ROWS - 1);
-/// The wind's direction on the ground: east and a little south, a unit vector.
-const WIND: Vec2 = Vec2::new(0.8, 0.6);
 
 /// The body the cloth lies on: a stick between two joints, with its radius in body metres.
 const STICKS: [(&str, &str, f32); 12] = [
@@ -356,13 +354,14 @@ impl Cloak {
             return;
         }
         self.left -= steps as f32 * STEP;
+        let wind = WorldWind::new(clock);
         for step in 0..steps {
             let u = (step + 1) as f32 / steps as f32;
             self.time += STEP;
             self.compute_normals();
             for j in 1..ROWS {
                 for i in 0..COLS {
-                    self.verlet(i, j, clock);
+                    self.verlet(i, j, wind);
                 }
             }
             // The collar is held to the shoulders.
@@ -381,12 +380,12 @@ impl Cloak {
     }
 
     /// Verlet step for one point: its own weight and the air it is in, with damping.
-    fn verlet(&mut self, i: usize, j: usize, clock: f32) {
+    fn verlet(&mut self, i: usize, j: usize, wind: WorldWind) {
         let k = i + j * COLS;
         let position = self.points[k];
         let velocity = (position - self.previous[k]) * 0.992;
         // The air the cloth meets: the wind less its own speed, felt across the face of the cloth.
-        let relative = air(position, clock) - velocity / STEP;
+        let relative = wind.air_at(position) - velocity / STEP;
         let normal = self.normals[k];
         let speed = relative.length();
         // The air drags the cloth along and sends ripples down it that grow toward the hem.
@@ -523,27 +522,12 @@ fn thread(rest: &[Vec3], a: usize, b: usize, stiffness: f32) -> Thread {
     }
 }
 
-/// The wind at a point, in metres a second, as the reference's `air` gives it: a gust that rolls across the ground.
-fn air(at: Vec3, clock: f32) -> Vec3 {
-    let along = at.x * WIND.x + at.z * WIND.y;
-    let across = -at.x * WIND.y + at.z * WIND.x;
-    let gust = (0.5
-        + 0.8 * perlin((along - clock * 4.0) / 40.0, across / 90.0)
-        + 0.3 * perlin((along - clock * 6.5) / 11.0, across / 17.0))
-    .clamp(0.0, 1.0);
-    let speed = 0.4 + 3.2 * gust * gust;
-    Vec3::new(
-        WIND.x * speed,
-        0.25 * (clock * 2.3 + at.x).sin() * gust,
-        WIND.y * speed,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use glam::{Vec2, Vec3};
 
-    use super::{COLS, Cloak, SQUARES, Stick, air};
+    use super::{COLS, Cloak, SQUARES, Stick};
+    use crate::engine::world::WorldWind;
 
     /// A cloak on a rig of its own, hung from a collar at 1.45 m: the shoulders across x, the back at +z.
     fn hung() -> Cloak {
@@ -639,10 +623,10 @@ mod tests {
     #[test]
     fn the_wind_blows_downwind_and_stays_finite() {
         for (x, z, t) in [(0.0, 0.0, 0.0), (30.0, -12.0, 4.5), (-200.0, 90.0, 61.0)] {
-            let wind = air(Vec3::new(x, 1.0, z), t);
+            let wind = WorldWind::new(t).air_at(Vec3::new(x, 1.0, z));
             assert!(wind.is_finite());
             // Its ground component always runs down the wind, at least at the calm 0.4 m/s.
-            assert!(wind.x * 0.8 + wind.z * 0.6 > 0.0);
+            assert!(wind.x * WorldWind::DIRECTION.x + wind.z * WorldWind::DIRECTION.y > 0.0);
         }
     }
 

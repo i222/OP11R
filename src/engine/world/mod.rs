@@ -10,6 +10,7 @@ pub(crate) mod config;
 pub(crate) mod definition;
 pub(crate) mod noise;
 pub(crate) mod seed;
+pub(crate) mod wind;
 
 #[cfg(test)]
 mod golden;
@@ -23,3 +24,4 @@ pub(crate) use definition::{
 };
 pub(crate) use noise::{perlin, smoothstep};
 pub(crate) use seed::{GenerationContext, SeedDomain, SeedStream, WorldSeed, legacy_mix};
+pub(crate) use wind::WorldWind;

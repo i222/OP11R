@@ -5,7 +5,7 @@ use glam::Vec3;
 
 use crate::{
     engine::contracts::{HazeSettings, SurfaceRaster},
-    engine::world::{WorldDefinition, WorldFrame},
+    engine::world::{WorldDefinition, WorldFrame, WorldWind},
 };
 
 /// CPU-side values shared by all world render passes.
@@ -46,10 +46,8 @@ impl WorldRenderFrame {
         Self {
             time,
             dt: world_frame.dt,
-            // Keep the direction stable like the reference scene. Time is
-            // supplied separately so dab shaders can derive gusts without
-            // making the wind axis rotate from frame to frame.
-            wind: [0.8, 0.6],
+            // Share the CPU wind field's stable reference direction with GPU passes.
+            wind: WorldWind::DIRECTION.to_array(),
             sun_direction: sun_direction.to_array(),
             sun_intensity: 1.0,
             haze: [
@@ -131,9 +129,9 @@ impl Default for WorldRenderFrame {
         Self {
             time: 0.0,
             dt: 0.0,
-            wind: [0.0, 0.0],
-            // A neutral fallback for standalone frames. Runtime frames receive
-            // the active world's sun through `from_world`.
+            wind: WorldWind::DIRECTION.to_array(),
+            // A neutral sun fallback for standalone frames. Runtime frames
+            // receive the active world's sun through `from_world`.
             sun_direction: Vec3::Y.to_array(),
             sun_intensity: 1.0,
             haze: [
@@ -183,7 +181,7 @@ mod tests {
     use super::WorldRenderFrame;
     use crate::engine::{
         contracts::{HazeSettings, SurfaceField},
-        world::{WorldDefinition, WorldFrame},
+        world::{WorldDefinition, WorldFrame, WorldWind},
     };
 
     #[test]
@@ -205,6 +203,7 @@ mod tests {
         );
 
         assert_eq!(first, second);
+        assert_eq!(first.wind, WorldWind::DIRECTION.to_array());
         assert_eq!(first.uniform().bounds[2], surface.extent());
         assert_eq!(first.uniform().bounds[3], 17.0);
         let frame_sun = Vec3::from_array(first.sun_direction);
@@ -216,6 +215,14 @@ mod tests {
         assert!(frame_sun.distance(sun) < 1e-6);
         assert!(uniform_sun.distance(frame_sun) < 1e-6);
         assert_eq!(first.uniform().sun[3], 1.0);
+    }
+
+    #[test]
+    fn default_frame_uses_the_shared_wind_direction() {
+        assert_eq!(
+            WorldRenderFrame::default().wind,
+            WorldWind::DIRECTION.to_array()
+        );
     }
 
     #[test]

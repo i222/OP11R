@@ -97,8 +97,9 @@ palette as the view turns toward the sun. Since world geometry and sun are
 static, the world shadow map is rendered once and reused; the figure shadow map
 still updates each enabled frame. World dabs and figure triangles sample the
 world map; triangles combine it with the five-tap figure map, and character
-dabs receive the figure-map glaze. Remaining figure/mist parity, user review of edge
-behavior, and full performance measurement are still open (the latter is M7).
+dabs receive the figure-map glaze. Remaining figure/mist parity and full
+performance measurement are still open (the latter is M7); the user opted to
+skip the M5 visual edge review.
 Sun shafts use 22 view-ray samples over up to 85 m; they are
 enabled on Balanced/High, disabled on Low, and visible in finish mode (`4` after
 Backquote). Haze keeps the thinner `0.0075` density by default; the startup
@@ -106,6 +107,11 @@ dialog can select the reference `0.0105` density, and choosing a quality preset
 resets that option. Runtime diagnostics now split last-frame CPU-side elapsed
 time into update, UI, render/submit, capture, and full-frame values; GPU
 execution timing remains an M7 task.
+
+M6 has started: a shared CPU `WorldWind` provides reference `gustAt` and the
+`0.4 + 3.2·gust²` air field for cloak physics and falling-leaf motion/visibility.
+Unifying shader gusts for floor growth/grass/bracken with this CPU field, tree
+gust pale-back, and reference leaf/kick counts remain follow-up work.
 
 Detailed plan: [Stage 3 Autumn parity plan](docs/plans/stage-3-autumn-parity-plan.md).
 

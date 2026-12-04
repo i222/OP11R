@@ -67,6 +67,15 @@ dabs with the eye as their normal; the shader ignores their minimum screen size 
 world anchor. The engine packet carries geometry and dab ranges keyed by stable
 object ID.
 
+## Wind and dynamic leaves
+
+`engine/world/wind.rs` centralizes the reference `gustAt` field and CPU `air`
+formula (`0.4 + 3.2·gust²` m/s) at world positions and time. The M6 first slice
+uses it for cloak Verlet drag and falling-leaf drift/visibility; the shared
+direction also feeds `WorldRenderFrame`. GPU gust formulas for floor growth and
+other vegetation are still shader-local, so grass/bracken unification, tree
+gust pale-back, and the reference leaf/kick budgets remain follow-up work.
+
 ## World and surface
 
 The CPU surface is sampled once and rasterized into height, normal, and
