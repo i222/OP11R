@@ -120,17 +120,18 @@ impl State {
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let quality = startup.quality_settings.normalized();
         // The active world supplies its definition and the sun its trees and the wanderer are lit by.
-        let (world_definition, world_sun, carpet_ring_spec, growth_ring_spec) = match startup.world
-        {
-            WorldChoice::AutumnTest => (
-                worlds::autumn::AutumnWorldBuilder::definition()
-                    .with_quality(startup.quality)
-                    .with_quality_settings(quality),
-                worlds::autumn::AutumnWorldBuilder::sun(),
-                worlds::autumn::AutumnWorldBuilder::carpet_ring_spec(),
-                worlds::autumn::AutumnWorldBuilder::growth_ring_spec(),
-            ),
-        };
+        let (world_definition, world_sun, shadow_config, carpet_ring_spec, growth_ring_spec) =
+            match startup.world {
+                WorldChoice::AutumnTest => (
+                    worlds::autumn::AutumnWorldBuilder::definition()
+                        .with_quality(startup.quality)
+                        .with_quality_settings(quality),
+                    worlds::autumn::AutumnWorldBuilder::sun(),
+                    worlds::autumn::AutumnWorldBuilder::shadow_config(startup.quality),
+                    worlds::autumn::AutumnWorldBuilder::carpet_ring_spec(),
+                    worlds::autumn::AutumnWorldBuilder::growth_ring_spec(),
+                ),
+            };
         let mut last_build_report = None;
         let world_runtime = worlds::autumn::AutumnWorldBuilder::build_runtime(
             world_definition,
@@ -302,8 +303,13 @@ impl State {
         // The view starts behind the wanderer, facing the way he faces.
         let mut camera_follow = CameraFollow::new();
         camera_follow.face(physics.snapshot().heading_yaw);
-        let mut shadow_renderer =
-            ShadowRenderer::new(&device, &camera_bind_group_layout, world_sun);
+        let mut shadow_renderer = ShadowRenderer::new(
+            &device,
+            &camera_bind_group_layout,
+            world_sun,
+            physics.snapshot().position,
+            shadow_config,
+        );
         shadow_renderer.set_enabled(&queue, quality.shadows);
         let world_renderer = WorldRenderer::new(
             &device,

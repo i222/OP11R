@@ -8,6 +8,7 @@ pub(crate) mod haze;
 pub(crate) mod layout;
 pub(crate) mod packets;
 pub(crate) mod quality;
+pub(crate) mod shadow;
 pub(crate) mod surface;
 
 pub(crate) use crate::{
@@ -19,6 +20,7 @@ pub(crate) use crate::{
 pub(crate) use grid::GridVertex;
 pub(crate) use haze::HazeSettings;
 pub(crate) use quality::{QualityPreset, QualitySettings};
+pub(crate) use shadow::{ShadowCameraConfig, ShadowConfig};
 pub(crate) use surface::{SurfaceField, SurfaceRaster};
 
 pub(crate) use layout::{

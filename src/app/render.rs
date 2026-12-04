@@ -124,11 +124,11 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
             });
             state.world_renderer.render_character_shadow(
                 &mut _figure_shadow_pass,
-                state.shadow_renderer.shadow_camera_bind_group(),
+                state.shadow_renderer.figure_shadow_camera_bind_group(),
             );
             state.figure_renderer.render_shadow(
                 &mut _figure_shadow_pass,
-                state.shadow_renderer.shadow_camera_bind_group(),
+                state.shadow_renderer.figure_shadow_camera_bind_group(),
             );
         }
     }

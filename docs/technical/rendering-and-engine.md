@@ -81,16 +81,21 @@ configuration can pass `HazeSettings::NONE` without a renderer branch.
 
 ## Shadows and resize
 
-`ShadowRenderer` owns separate tree and figure depth targets, both 1024² and lit
-from one light matrix. World and terrain receivers consume the shared shadow bind
-groups; the figure target feeds the glaze on world dabs. On resize, surface
-configuration, camera projection, scene targets, depth resources, screenshot
-size, and egui screen descriptors must be updated together.
+`ShadowRenderer` owns independent world and figure depth targets. Autumn sets
+the world map to 2048×1280 on Low and 4096×2560 on Balanced/High; the figure map
+is 256×256. Each map has its own orthographic camera, with the figure camera
+following the character. Terrain and world dabs sample the world map. Dab layers
+that request a figure glaze sample the figure map with five taps, spaced by
+1.5 texels; the depth bias and filter radius come from the world shadow contract.
+The logical Depth32 footprint is 10.25 MiB on Low and 40.25 MiB on Balanced/High;
+runtime diagnostics report this estimate. Full-scene performance profiling
+is deferred to M7.
 
-Autumn has one sun direction, supplied by `AutumnWorldBuilder::sun()`. The app
-passes it to the shared world render frame (terrain and haze), the sky uniform,
-and the shadow-camera matrix; character paint and world dab builders use the
-same source. Both shadow targets currently share that matrix.
+Autumn supplies one normalized sun direction through `AutumnWorldBuilder::sun()`.
+The app passes it to the sky, terrain and haze frame, figure paint, and both
+shadow cameras. On resize, surface configuration, camera projection, scene
+targets, depth resources, screenshot size, and egui screen descriptors must be
+updated together.
 
 Surface format is selected from adapter capabilities; capture code handles the
 actual format rather than assuming a fixed RGBA surface.

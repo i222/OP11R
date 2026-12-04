@@ -18,8 +18,10 @@ struct Camera {
 var<uniform> camera: Camera;
 
 struct ShadowData {
-    light_view_projection: mat4x4<f32>,
+    world_light_view_projection: mat4x4<f32>,
+    figure_light_view_projection: mat4x4<f32>,
     settings: vec4<u32>,
+    parameters: vec4<f32>,
 };
 
 @group(1) @binding(0)
@@ -59,7 +61,8 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     output.clip_position = camera.view_projection * vec4<f32>(input.position, 1.0);
     output.normal = input.normal;
     output.color = input.color;
-    output.shadow_position = shadow_data.light_view_projection * vec4<f32>(input.position, 1.0);
+    output.shadow_position =
+        shadow_data.world_light_view_projection * vec4<f32>(input.position, 1.0);
     output.surface_uv = input.surface_uv;
     output.world_position = input.position;
     return output;
@@ -129,10 +132,10 @@ fn shadow_visibility(light_position: vec4<f32>) -> f32 {
 
     let ndc = light_position.xyz / light_position.w;
     let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || ndc.z < 0.0 || ndc.z > 1.0) {
         return 1.0;
     }
 
     let stored_depth = textureSample(shadow_map, shadow_sampler, uv);
-    return select(0.38, 1.0, ndc.z - 0.003 <= stored_depth);
+    return select(0.38, 1.0, ndc.z - shadow_data.parameters.x <= stored_depth);
 }

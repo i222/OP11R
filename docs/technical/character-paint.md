@@ -103,12 +103,11 @@ for now, so diagnostics do not show it.
 
 ## Shadows
 
-The figure has its own depth target, 1024², lit from the same light matrix as
-the world's shadow map (`light_view_projection`, ±28 m orthographic). The
-figure's triangles are written into it, so he casts the shadow he is painted
-with. World dabs in his shadow take a glaze from it (`dab.wgsl`, as before).
-The terrain reads only the tree map. The reference's 256² figure map (±3.2 m,
-five-tap soft sampling) is not ported; see the deviations.
+The figure's triangles are written to a separate 256² depth map with a ±3.2 m
+orthographic camera that follows him. It uses the same world-owned sun direction
+as the 2048×1280 Low or 4096×2560 Balanced/High world map. Dab layers that opt
+into figure glaze sample this map using five taps at 1.5-texel spacing.
+The terrain samples the world map, not the figure map.
 
 ## Validation
 
@@ -132,38 +131,29 @@ winding and normals; grain and edge quality on screen; the cloak in gusts.
 
 ## Deviations from the reference
 
-M5 of the Stage 3 plan owns items 1 and 2.
-
-1. **No self-shadow and no tree shade on the wanderer.** The reference's figure
-   shade map and the tree shade term `sunAt` are not ported, so he is treated as
-   fully sunlit. His cast shadow comes from the world's 1024² light map, not the
-   reference's 256² figure map.
-2. **Three sun directions.** The wanderer and the trees read the world's sun. The
-   sky keeps its own copy of the same vector (`src/engine/render/sky.rs`). The
-   terrain's diffuse light and the haze use `(-0.35, 0.82, 0.42)` from
-   `WorldRenderFrame::from_world`. The shadow maps are lit from `(-20, 28, 18)`
-   (`src/engine/render/shadow.rs`). So his shading and his cast shadow disagree
-   in direction until M5 aligns them. M5 moves every one of these to the world's
-   sun; changing them now would change the picture.
-3. **No lantern term.** The reference's `uLamp` is zero in the Autumn scene, so
+1. **No figure self-shadow or tree shade in figure color.** The triangles do not
+   sample either shadow map, and the reference's tree shade term `sunAt` is not
+   ported. The separate figure map is currently used only by dab layers that
+   opt into figure glaze.
+2. **No lantern term.** The reference's `uLamp` is zero in the Autumn scene, so
    the term is not ported.
-4. **Minimum screen size ignored.** The reference gives camera-facing cards a
+3. **Minimum screen size ignored.** The reference gives camera-facing cards a
    minimum pixel size. `dab.wgsl` ignores the minimum for surface-laid dabs
    (`semantics.x <= 0.5`), and the wanderer's cards are surface-laid. The
    maximum still applies.
-5. **Scale.** The body is scaled to the player's height (about 0.97). The cloth's
+4. **Scale.** The body is scaled to the player's height (about 0.97). The cloth's
    threads, collar, stick radii and stand-off are scaled by the same factor.
    Gravity, wind and the ground are not.
-6. **Pose timing.** Hat and pins are placed from this frame's pose. Whether the
+5. **Pose timing.** Hat and pins are placed from this frame's pose. Whether the
    reference reads the previous frame's bone matrices was not checked.
-7. **Hat winding and normals** were derived from the profile and not checked
+6. **Hat winding and normals** were derived from the profile and not checked
    against the reference mesh. A wrong winding shows as a darkened hat face.
-8. **Cloth velocity.** There is no explicit velocity clamp. The cloth is bounded
+7. **Cloth velocity.** There is no explicit velocity clamp. The cloth is bounded
    by the step cap (six steps a frame), the frame time clamp (1/20 s), and a
    reset when the collar jumps more than 2 m.
-9. **Debug aids kept.** The ground ring and the orange pinned-dab marker are
+8. **Debug aids kept.** The ground ring and the orange pinned-dab marker are
    still drawn.
-10. **Body geometry is not indexed.** The body is drawn corner by corner, and
+9. **Body geometry is not indexed.** The body is drawn corner by corner, and
     its vertices are rebuilt every frame. This works, but it is the first
     performance follow-up.
 

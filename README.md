@@ -129,6 +129,10 @@ carpet, with the reference-scale trees in the background.*
 It was captured with a custom low-density forest profile to expose the sky, not
 with the High preset.*
 
+![Stage 3 work on quality-aware world and figure shadow maps](docs/media/screenshot-1796386128424.png)
+
+*Current Stage 3 step: add quality-aware world and figure shadow maps.*
+
 ## Quick start
 
 Requirements: current stable Rust and a `wgpu`-compatible graphics adapter.

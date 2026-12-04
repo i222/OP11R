@@ -26,9 +26,10 @@ use crate::{
     engine::world::config::{PathProfile, WorldConfig},
     engine::{
         contracts::{
-            ColliderKind, ColliderPacket, DabLayerPacket, ObjectId, PhysicsPacket, RenderLayerMask,
-            RenderObjectPacket, SurfaceField, SurfaceRaster, SurfaceRenderPacket, VisibilityRange,
-            WorldLayout, WorldObject, WorldObjectKind, WorldRenderPacket, WorldTier,
+            ColliderKind, ColliderPacket, DabLayerPacket, ObjectId, PhysicsPacket, QualityPreset,
+            RenderLayerMask, RenderObjectPacket, ShadowCameraConfig, ShadowConfig, SurfaceField,
+            SurfaceRaster, SurfaceRenderPacket, VisibilityRange, WorldLayout, WorldObject,
+            WorldObjectKind, WorldRenderPacket, WorldTier,
         },
         paint::{Dab, DabLayerKind},
         runtime::{RepresentationLodPolicy, RingGridSpec, WorldRuntime},
@@ -38,6 +39,22 @@ use crate::{
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct AutumnWorldBuilder;
+
+/// Reference shadow resolutions and projections from `src/oilpaint/shade.js`.
+const LOW_WORLD_SHADOW_DIMENSIONS: [u32; 2] = [2048, 1280];
+const WORLD_SHADOW_DIMENSIONS: [u32; 2] = [4096, 2560];
+const FIGURE_SHADOW_DIMENSIONS: [u32; 2] = [256, 256];
+const WORLD_SHADOW_CENTER: [f32; 3] = [0.0, 11.0, -8.0];
+const WORLD_SHADOW_HALF_EXTENT: [f32; 2] = [165.0, 104.0];
+const WORLD_SHADOW_LIGHT_DISTANCE: f32 = 400.0;
+const WORLD_SHADOW_NEAR: f32 = 10.0;
+const WORLD_SHADOW_FAR: f32 = 800.0;
+const FIGURE_SHADOW_HALF_EXTENT: f32 = 3.2;
+const FIGURE_SHADOW_LIGHT_DISTANCE: f32 = 30.0;
+const FIGURE_SHADOW_NEAR: f32 = 1.0;
+const FIGURE_SHADOW_FAR: f32 = 60.0;
+const SHADOW_DEPTH_BIAS: f32 = 0.0009;
+const FIGURE_SHADOW_FILTER_RADIUS_TEXELS: f32 = 1.5;
 
 impl AutumnWorldBuilder {
     /// Returns the active Stage 2 definition owned by this world adapter.
@@ -50,6 +67,33 @@ impl AutumnWorldBuilder {
     /// character read it from here, so the world owns its light.
     pub(crate) fn sun() -> Vec3 {
         Vec3::new(-0.44, 0.5, -0.75).normalize()
+    }
+
+    /// Reference M5 shadow budgets and light-camera settings for this world.
+    pub(crate) fn shadow_config(quality: QualityPreset) -> ShadowConfig {
+        let world_map_size = match quality {
+            QualityPreset::Low => LOW_WORLD_SHADOW_DIMENSIONS,
+            QualityPreset::Balanced | QualityPreset::High => WORLD_SHADOW_DIMENSIONS,
+        };
+        ShadowConfig {
+            world_map_size,
+            world_center: Vec3::from_array(WORLD_SHADOW_CENTER),
+            world_camera: ShadowCameraConfig {
+                half_extent: Vec2::from_array(WORLD_SHADOW_HALF_EXTENT),
+                light_distance: WORLD_SHADOW_LIGHT_DISTANCE,
+                near: WORLD_SHADOW_NEAR,
+                far: WORLD_SHADOW_FAR,
+            },
+            figure_map_size: FIGURE_SHADOW_DIMENSIONS,
+            figure_camera: ShadowCameraConfig {
+                half_extent: Vec2::splat(FIGURE_SHADOW_HALF_EXTENT),
+                light_distance: FIGURE_SHADOW_LIGHT_DISTANCE,
+                near: FIGURE_SHADOW_NEAR,
+                far: FIGURE_SHADOW_FAR,
+            },
+            depth_bias: SHADOW_DEPTH_BIAS,
+            figure_filter_radius_texels: FIGURE_SHADOW_FILTER_RADIUS_TEXELS,
+        }
     }
 
     /// Reference carpet grid (`floor.js` / `ground.js`), kept at the world
@@ -373,6 +417,29 @@ mod tests {
         assert_eq!(sun, Vec3::new(-0.44, 0.5, -0.75).normalize());
         assert!((sun.length() - 1.0).abs() < 1e-6);
         assert!(sun.y > 0.0, "the sun stands above the wood");
+    }
+
+    #[test]
+    fn shadow_config_uses_reference_projections_and_quality_resolution() {
+        let low = AutumnWorldBuilder::shadow_config(QualityPreset::Low);
+        let balanced = AutumnWorldBuilder::shadow_config(QualityPreset::Balanced);
+        let high = AutumnWorldBuilder::shadow_config(QualityPreset::High);
+
+        assert_eq!(low.world_map_size, [2048, 1280]);
+        assert_eq!(balanced.world_map_size, [4096, 2560]);
+        assert_eq!(high.world_map_size, [4096, 2560]);
+        assert_eq!(balanced.world_center, Vec3::new(0.0, 11.0, -8.0));
+        assert_eq!(balanced.world_camera.half_extent, Vec2::new(165.0, 104.0));
+        assert_eq!(balanced.world_camera.light_distance, 400.0);
+        assert_eq!(balanced.world_camera.near, 10.0);
+        assert_eq!(balanced.world_camera.far, 800.0);
+        assert_eq!(balanced.figure_map_size, [256, 256]);
+        assert_eq!(balanced.figure_camera.half_extent, Vec2::splat(3.2));
+        assert_eq!(balanced.figure_camera.light_distance, 30.0);
+        assert_eq!(balanced.figure_camera.near, 1.0);
+        assert_eq!(balanced.figure_camera.far, 60.0);
+        assert_eq!(balanced.depth_bias, 0.0009);
+        assert_eq!(balanced.figure_filter_radius_texels, 1.5);
     }
 
     #[test]

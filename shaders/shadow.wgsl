@@ -1,6 +1,5 @@
 struct ShadowCamera {
     light_view_projection: mat4x4<f32>,
-    settings: vec4<u32>,
 };
 
 @group(0) @binding(0)

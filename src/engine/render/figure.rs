@@ -324,6 +324,10 @@ mod tests {
             ("shadow.wgsl", include_str!("../../../shaders/shadow.wgsl")),
             ("dab.wgsl", include_str!("../../../shaders/dab.wgsl")),
             (
+                "terrain.wgsl",
+                include_str!("../../../shaders/terrain.wgsl"),
+            ),
+            (
                 "depth_resolve.wgsl",
                 include_str!("../../../shaders/depth_resolve.wgsl"),
             ),

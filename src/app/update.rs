@@ -39,6 +39,9 @@ pub(crate) fn update(state: &mut State) -> Instant {
     let camera_direction =
         (state.frame.camera.target - state.frame.camera.position()).normalize_or_zero();
     let player = state.physics.snapshot();
+    state
+        .shadow_renderer
+        .update_figure_focus(&state.queue, player.position);
     state.character.update(super::state::build_animation_input(
         player,
         state.physics.locomotion_snapshot(),

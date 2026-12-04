@@ -131,6 +131,10 @@ runtime diagnostics.*
 мазков. Снимок сделан с custom-профилем низкой плотности леса, чтобы открыть
 небо; это не сравнение в пресете High.*
 
+![Работа над quality-aware shadow maps для мира и персонажа в Stage 3](docs/media/screenshot-1796386128424.png)
+
+*Текущий шаг Stage 3: добавить quality-aware shadow maps для мира и персонажа.*
+
 ## Быстрый запуск
 
 Требуются актуальный stable Rust и совместимый с `wgpu` графический адаптер.

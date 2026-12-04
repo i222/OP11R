@@ -21,8 +21,10 @@ struct Camera {
 var<uniform> camera: Camera;
 
 struct ShadowData {
-    light_view_projection: mat4x4<f32>,
+    world_light_view_projection: mat4x4<f32>,
+    figure_light_view_projection: mat4x4<f32>,
     settings: vec4<u32>,
+    parameters: vec4<f32>,
 };
 
 @group(2) @binding(0)
@@ -373,9 +375,10 @@ fn vs_main(
         dot(length_axis, camera.camera_right.xyz),
         dot(length_axis, camera.camera_up.xyz),
     );
-    output.shadow_position = shadow_data.light_view_projection * vec4<f32>(position, 1.0);
+    output.shadow_position = shadow_data.world_light_view_projection * vec4<f32>(position, 1.0);
     output.alive = alive;
-    output.figure_shadow_position = shadow_data.light_view_projection * vec4<f32>(position, 1.0);
+    output.figure_shadow_position =
+        shadow_data.figure_light_view_projection * vec4<f32>(position, 1.0);
     output.glaze = instance.dynamic.y;
     output.world_position = position;
     return output;
@@ -500,9 +503,10 @@ fn ring_vs_main(
         dot(length_axis, camera.camera_right.xyz),
         dot(length_axis, camera.camera_up.xyz),
     );
-    output.shadow_position = shadow_data.light_view_projection * vec4<f32>(position, 1.0);
+    output.shadow_position = shadow_data.world_light_view_projection * vec4<f32>(position, 1.0);
     output.alive = growth;
-    output.figure_shadow_position = shadow_data.light_view_projection * vec4<f32>(position, 1.0);
+    output.figure_shadow_position =
+        shadow_data.figure_light_view_projection * vec4<f32>(position, 1.0);
     output.glaze = 0.0;
     output.world_position = position;
     return output;
@@ -854,7 +858,10 @@ fn floor_ring_vs_main(
     let end = select(1.0, -1.0, fract(brush_random.x * 7.13) > 0.5);
     let brush_corner = vec2<f32>(corner.x * flip, corner.y * end);
     let brush_local_uv = brush_corner * 0.5 + vec2<f32>(0.5);
-    let shadow_position = shadow_data.light_view_projection * vec4<f32>(world_position, 1.0);
+    let world_shadow_position =
+        shadow_data.world_light_view_projection * vec4<f32>(world_position, 1.0);
+    let figure_shadow_position =
+        shadow_data.figure_light_view_projection * vec4<f32>(world_position, 1.0);
 
     var output: VertexOutput;
     output.clip_position = camera.view_projection * vec4<f32>(world_position, 1.0);
@@ -863,9 +870,9 @@ fn floor_ring_vs_main(
         (vec2<f32>(cell_x, cell_y) + brush_local_uv * 0.96 + vec2<f32>(0.02))
             / vec2<f32>(4.0, 2.0);
     output.secondary_color = second_colour;
-    output.shadow_position = shadow_position;
+    output.shadow_position = world_shadow_position;
     output.alive = alive;
-    output.figure_shadow_position = shadow_position;
+    output.figure_shadow_position = figure_shadow_position;
     output.glaze = 1.0;
     output.brush_axis = vec4<f32>(
         dot(adjusted_width_axis, camera.camera_right.xyz),
@@ -1083,7 +1090,10 @@ fn floor_growth_vs_main(
     let end = 1.0;
     let brush_corner = vec2<f32>(corner.x * flip, corner.y * end);
     let brush_local_uv = brush_corner * 0.5 + vec2<f32>(0.5);
-    let shadow_position = shadow_data.light_view_projection * vec4<f32>(world_position, 1.0);
+    let world_shadow_position =
+        shadow_data.world_light_view_projection * vec4<f32>(world_position, 1.0);
+    let figure_shadow_position =
+        shadow_data.figure_light_view_projection * vec4<f32>(world_position, 1.0);
 
     var output: VertexOutput;
     output.clip_position = camera.view_projection * vec4<f32>(world_position, 1.0);
@@ -1092,9 +1102,9 @@ fn floor_growth_vs_main(
         (vec2<f32>(cell_x, cell_y) + brush_local_uv * 0.96 + vec2<f32>(0.02))
             / vec2<f32>(4.0, 2.0);
     output.secondary_color = floor_jitter(colour * 1.2, frond.xzy, 0.8);
-    output.shadow_position = shadow_position;
+    output.shadow_position = world_shadow_position;
     output.alive = alive;
-    output.figure_shadow_position = shadow_position;
+    output.figure_shadow_position = figure_shadow_position;
     output.glaze = 0.0;
     output.brush_axis = vec4<f32>(
         dot(width_axis, camera.camera_right.xyz),
@@ -1201,36 +1211,12 @@ fn shadow_visibility(light_position: vec4<f32>) -> f32 {
 
     let ndc = light_position.xyz / light_position.w;
     let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || ndc.z < 0.0 || ndc.z > 1.0) {
         return 1.0;
     }
 
-    let expansion = vec2<f32>(0.028, 0.028);
-    var shadow_hits = 0.0;
-    if (shadow_sample_is_occluded(ndc, uv)) {
-        shadow_hits += 1.0;
-    }
-    if (shadow_sample_is_occluded(ndc, uv + vec2<f32>(expansion.x, 0.0))) {
-        shadow_hits += 1.0;
-    }
-    if (shadow_sample_is_occluded(ndc, uv - vec2<f32>(expansion.x, 0.0))) {
-        shadow_hits += 1.0;
-    }
-    if (shadow_sample_is_occluded(ndc, uv + vec2<f32>(0.0, expansion.y))) {
-        shadow_hits += 1.0;
-    }
-    if (shadow_sample_is_occluded(ndc, uv - vec2<f32>(0.0, expansion.y))) {
-        shadow_hits += 1.0;
-    }
-    return 1.0 - (shadow_hits / 5.0) * 0.62;
-}
-
-fn shadow_sample_is_occluded(ndc: vec3<f32>, uv: vec2<f32>) -> bool {
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-        return false;
-    }
     let stored_depth = textureSample(shadow_map, shadow_sampler, uv);
-    return ndc.z - 0.003 > stored_depth;
+    return select(0.38, 1.0, ndc.z - shadow_data.parameters.x <= stored_depth);
 }
 
 fn figure_shadow_visibility(light_position: vec4<f32>) -> f32 {
@@ -1239,11 +1225,12 @@ fn figure_shadow_visibility(light_position: vec4<f32>) -> f32 {
     }
     let ndc = light_position.xyz / light_position.w;
     let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || ndc.z < 0.0 || ndc.z > 1.0) {
         return 1.0;
     }
 
-    let expansion = vec2<f32>(0.028, 0.028);
+    let expansion = vec2<f32>(shadow_data.parameters.y)
+        / vec2<f32>(textureDimensions(figure_shadow_map));
     var shadow_hits = 0.0;
     if (figure_shadow_sample_is_occluded(ndc, uv)) {
         shadow_hits += 1.0;
@@ -1264,9 +1251,9 @@ fn figure_shadow_visibility(light_position: vec4<f32>) -> f32 {
 }
 
 fn figure_shadow_sample_is_occluded(ndc: vec3<f32>, uv: vec2<f32>) -> bool {
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || ndc.z < 0.0 || ndc.z > 1.0) {
         return false;
     }
     let stored_depth = textureSample(figure_shadow_map, shadow_sampler, uv);
-    return ndc.z - 0.003 > stored_depth;
+    return ndc.z - shadow_data.parameters.x > stored_depth;
 }
