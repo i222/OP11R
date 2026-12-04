@@ -114,8 +114,10 @@ field in cloak physics and falling-leaf motion/visibility. In WGSL,
 canopy leaves. Stable per-leaf thresholds trigger the warm pale-back
 (`1.0, 0.92, 0.6`) during gusts; reference leaves use `q.x`, while authored
 canopy dabs use stable hashes. It complements rather than replaces M5's
-view-dependent sun backlight. Reference leaf and kick budgets remain follow-up
-work.
+view-dependent sun backlight. The dynamic field now uses the reference budgets:
+2,400 falling leaves (900 on Low) and a 260-slot kick-particle pool. Both
+effects use reference sun/shade tints driven by world and figure shadow
+visibility; kicks emit on grounded footfalls above 2.4 m/s.
 
 Detailed plan: [Stage 3 Autumn parity plan](docs/plans/stage-3-autumn-parity-plan.md).
 

@@ -48,9 +48,10 @@ described in [character paint](character-paint.md).
 
 A `Dab` stores a world-space position, tangent direction, size, primary and
 secondary colors, seed, brush cell, normal, height, semantics, and dynamics.
-`DabDynamics` also carries the stable foliage gust threshold. The brush atlas
-exposes RGB, height, coverage, and streak channels. The WGSL dab pass applies
-coverage, streak, height/impasto, wind/glaze parameters, and the shared
+`DabDynamics` also carries the stable foliage gust threshold and an optional
+sun/shade profile for falling leaves and kick particles. The brush atlas exposes
+RGB, height, coverage, and streak channels. The WGSL dab pass applies coverage,
+streak, height/impasto, wind/glaze parameters, and the shared
 aerial-perspective contract.
 
 The ordinary `Foliage` profile stores a fully backlit palette endpoint in
@@ -80,8 +81,17 @@ store `q.x`, while authored leaves use a deterministic per-dab hash. When the
 threshold is below `gust * 0.3`, the shader blends toward `(1.0, 0.92, 0.6)` by
 `0.4 * mix(0.5, 1.0, sunAt(P + N * 0.9))`. The world-shadow visibility supplies
 `sunAt`; a negative threshold disables the effect for non-leaves and core dabs.
-This gust pale-back is separate from the M5 view-dependent sun backlight; the
-reference leaf and kick budgets remain follow-up work.
+This gust pale-back is separate from the M5 view-dependent sun backlight.
+
+The frame-driven `DynamicDabField` uses the reference budgets: 2,400 falling
+leaves (900 on Low) and a 260-slot kick-particle pool. Its instance data marks
+falling-leaf and kick dabs with separate sun/shade profiles; kicks are emitted
+on grounded footfalls above 2.4 m/s. The dab shader combines world-shadow and
+figure-shadow visibility for `sunAt`, then blends
+between the reference shade tints `(0.36, 0.3, 0.36)` and `(0.42, 0.3, 0.34)`
+using the reference turnover terms (`0.72 + 0.28·turnOver` for leaves and
+`0.75 + 0.25·turnOver` for kicks). Other dabs retain the existing cool-shadow
+path.
 
 ## World and surface
 

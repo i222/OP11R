@@ -312,14 +312,14 @@ impl StartupDialog {
                                 ui.add(
                                     egui::Slider::new(
                                         &mut draft.settings.dynamic_leaf_count,
-                                        0..=512,
+                                        0..=2_400,
                                     )
                                     .text("falling leaves"),
                                 );
                                 ui.add(
                                     egui::Slider::new(
                                         &mut draft.settings.kick_particle_count,
-                                        1..=256,
+                                        1..=260,
                                     )
                                     .text("kick particles"),
                                 );

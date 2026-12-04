@@ -392,4 +392,28 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn dab_shader_matches_reference_sun_shading_for_falling_leaves_and_kicks() {
+        let shader = include_str!("../../../shaders/dab.wgsl");
+        for expected in [
+            "@location(10) sun_shade_profile: f32",
+            "@location(11) dynamic_sun_shade: vec2<f32>",
+            "camera.world.time_dt_wind.x * (2.0 + 3.0 * instance.effects.z)",
+            "camera.world.time_dt_wind.x * (5.0 + 6.0 * instance.effects.z)",
+            "instance.dynamic.z * (30.0 / 6.28318530718)",
+            "* instance.semantics.y;",
+            "dynamic_sun_shade = vec2<f32>(1.0, 0.72 + 0.28 * turn_over);",
+            "dynamic_sun_shade = vec2<f32>(2.0, 0.75 + 0.25 * turn_over);",
+            "let sun = min(shadow, figure_shadow_visibility(input.figure_shadow_position));",
+            "let leaf_shade = vec3<f32>(0.36, 0.3, 0.36);",
+            "let kick_shade = vec3<f32>(0.42, 0.3, 0.34);",
+            "shaded_paint = mix(",
+        ] {
+            assert!(
+                shader.contains(expected),
+                "dab shader no longer follows the reference dynamic sun/shade contract: {expected}"
+            );
+        }
+    }
 }

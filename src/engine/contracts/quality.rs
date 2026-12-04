@@ -45,8 +45,8 @@ impl QualityPreset {
                 dab_density: 0.22,
                 floor_density: 0.22,
                 forest_density: 0.35,
-                dynamic_leaf_count: 96,
-                kick_particle_count: 24,
+                dynamic_leaf_count: 900,
+                kick_particle_count: 260,
                 shadows: false,
                 max_fps: 30,
                 max_frame_latency: 1,
@@ -58,8 +58,8 @@ impl QualityPreset {
                 dab_density: 0.52,
                 floor_density: 0.40,
                 forest_density: 0.68,
-                dynamic_leaf_count: 192,
-                kick_particle_count: 48,
+                dynamic_leaf_count: 2_400,
+                kick_particle_count: 260,
                 shadows: true,
                 max_fps: 45,
                 max_frame_latency: 1,
@@ -71,8 +71,8 @@ impl QualityPreset {
                 dab_density: 1.0,
                 floor_density: 0.72,
                 forest_density: 1.0,
-                dynamic_leaf_count: 384,
-                kick_particle_count: 96,
+                dynamic_leaf_count: 2_400,
+                kick_particle_count: 260,
                 shadows: true,
                 max_fps: 60,
                 max_frame_latency: 2,
@@ -107,8 +107,8 @@ impl QualitySettings {
         self.dab_density = self.dab_density.clamp(0.05, 1.0);
         self.floor_density = self.floor_density.clamp(0.05, 1.0);
         self.forest_density = self.forest_density.clamp(0.05, 1.0);
-        self.dynamic_leaf_count = self.dynamic_leaf_count.min(512);
-        self.kick_particle_count = self.kick_particle_count.clamp(1, 256);
+        self.dynamic_leaf_count = self.dynamic_leaf_count.min(2_400);
+        self.kick_particle_count = self.kick_particle_count.clamp(1, 260);
         self.max_fps = self.max_fps.clamp(15, 60);
         self.max_frame_latency = self.max_frame_latency.clamp(1, 3);
         self
@@ -130,6 +130,29 @@ mod tests {
         assert!(low.forest_density < high.forest_density);
         assert!(low.dynamic_leaf_count < high.dynamic_leaf_count);
         assert!(!low.shadows);
+    }
+
+    #[test]
+    fn dynamic_dab_budgets_match_the_reference_defaults() {
+        let low = QualityPreset::Low.settings();
+        let balanced = QualityPreset::Balanced.settings();
+        let high = QualityPreset::High.settings();
+
+        assert_eq!(low.dynamic_leaf_count, 900);
+        assert_eq!(balanced.dynamic_leaf_count, 2_400);
+        assert_eq!(high.dynamic_leaf_count, 2_400);
+        assert_eq!(low.kick_particle_count, 260);
+        assert_eq!(balanced.kick_particle_count, 260);
+        assert_eq!(high.kick_particle_count, 260);
+
+        let normalized = QualitySettings {
+            dynamic_leaf_count: 3_000,
+            kick_particle_count: 500,
+            ..high
+        }
+        .normalized();
+        assert_eq!(normalized.dynamic_leaf_count, 2_400);
+        assert_eq!(normalized.kick_particle_count, 260);
     }
 
     #[test]

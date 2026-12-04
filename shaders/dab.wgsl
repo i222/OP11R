@@ -50,6 +50,7 @@ struct InstanceInput {
     @location(7) screen_limits: vec4<f32>,
     @location(8) dynamic: vec4<f32>,
     @location(9) gust_pale_back_threshold: f32,
+    @location(10) sun_shade_profile: f32,
 };
 
 struct VertexOutput {
@@ -65,6 +66,7 @@ struct VertexOutput {
     @location(8) world_position: vec3<f32>,
     @location(9) gust_pale_back: f32,
     @location(10) gust_sun_position: vec4<f32>,
+    @location(11) dynamic_sun_shade: vec2<f32>,
 };
 
 @group(1) @binding(0)
@@ -411,6 +413,21 @@ fn vs_main(
     }
     output.gust_pale_back = gust_pale_back;
     output.gust_sun_position = gust_sun_position;
+    var dynamic_sun_shade = vec2<f32>(0.0);
+    if (instance.sun_shade_profile > 0.5 && instance.sun_shade_profile < 1.5) {
+        let turn_over = sin(
+            camera.world.time_dt_wind.x * (2.0 + 3.0 * instance.effects.z)
+                + instance.dynamic.z * (30.0 / 6.28318530718),
+        );
+        dynamic_sun_shade = vec2<f32>(1.0, 0.72 + 0.28 * turn_over);
+    } else if (instance.sun_shade_profile > 1.5) {
+        let turn_over = sin(
+            camera.world.time_dt_wind.x * (5.0 + 6.0 * instance.effects.z)
+                + instance.dynamic.z * (30.0 / 6.28318530718),
+        ) * instance.semantics.y;
+        dynamic_sun_shade = vec2<f32>(2.0, 0.75 + 0.25 * turn_over);
+    }
+    output.dynamic_sun_shade = dynamic_sun_shade;
     return output;
 }
 
@@ -540,6 +557,7 @@ fn ring_vs_main(
     output.glaze = 0.0;
     output.gust_pale_back = 0.0;
     output.gust_sun_position = vec4<f32>(0.0);
+    output.dynamic_sun_shade = vec2<f32>(0.0);
     output.world_position = position;
     return output;
 }
@@ -754,6 +772,7 @@ fn floor_hidden_vertex() -> VertexOutput {
     output.world_position = vec3<f32>(0.0);
     output.gust_pale_back = 0.0;
     output.gust_sun_position = vec4<f32>(0.0);
+    output.dynamic_sun_shade = vec2<f32>(0.0);
     return output;
 }
 
@@ -917,6 +936,7 @@ fn floor_ring_vs_main(
     output.world_position = world_position;
     output.gust_pale_back = 0.0;
     output.gust_sun_position = vec4<f32>(0.0);
+    output.dynamic_sun_shade = vec2<f32>(0.0);
     return output;
 }
 
@@ -1151,6 +1171,7 @@ fn floor_growth_vs_main(
     output.world_position = world_position;
     output.gust_pale_back = 0.0;
     output.gust_sun_position = vec4<f32>(0.0);
+    output.dynamic_sun_shade = vec2<f32>(0.0);
     return output;
 }
 
@@ -1192,9 +1213,22 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let pale_sun = shadow_visibility(input.gust_sun_position);
     let pale_back_strength = input.gust_pale_back * 0.4 * mix(0.5, 1.0, pale_sun);
     paint = mix(paint, vec3<f32>(1.0, 0.92, 0.6), pale_back_strength);
-    let shadow_amount = (1.0 - shadow) * (0.78 + brush.b * 0.22);
-    let cool_shadow = paint * vec3<f32>(0.38, 0.48, 0.70);
-    let shaded_paint = mix(paint, cool_shadow, shadow_amount);
+    var shaded_paint: vec3<f32>;
+    if (input.dynamic_sun_shade.x > 0.5) {
+        let sun = min(shadow, figure_shadow_visibility(input.figure_shadow_position));
+        let leaf_shade = vec3<f32>(0.36, 0.3, 0.36);
+        let kick_shade = vec3<f32>(0.42, 0.3, 0.34);
+        let shade_tint = select(leaf_shade, kick_shade, input.dynamic_sun_shade.x > 1.5);
+        shaded_paint = mix(
+            paint * shade_tint,
+            paint,
+            sun * input.dynamic_sun_shade.y,
+        );
+    } else {
+        let shadow_amount = (1.0 - shadow) * (0.78 + brush.b * 0.22);
+        let cool_shadow = paint * vec3<f32>(0.38, 0.48, 0.70);
+        shaded_paint = mix(paint, cool_shadow, shadow_amount);
+    }
     var glazed_paint = shaded_paint;
     if (input.glaze > 0.5) {
         let figure_shadow = figure_shadow_visibility(input.figure_shadow_position);
