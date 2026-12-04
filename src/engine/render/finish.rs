@@ -18,6 +18,7 @@ pub struct FinishRenderer {
     uniform_buffer: wgpu::Buffer,
     enabled: bool,
     depth_debug: bool,
+    shadow_debug: bool,
     inverse_view_projection: [[f32; 4]; 4],
 }
 
@@ -27,6 +28,7 @@ impl FinishRenderer {
         format: wgpu::TextureFormat,
         scene_view: &wgpu::TextureView,
         depth_view: &wgpu::TextureView,
+        world_shadow_view: &wgpu::TextureView,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("stage-06-finish-shader"),
@@ -71,6 +73,16 @@ impl FinishRenderer {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -96,6 +108,7 @@ impl FinishRenderer {
             &bind_group_layout,
             scene_view,
             depth_view,
+            world_shadow_view,
             &sampler,
             &uniform_buffer,
         );
@@ -140,6 +153,7 @@ impl FinishRenderer {
             uniform_buffer,
             enabled: false,
             depth_debug: false,
+            shadow_debug: false,
             inverse_view_projection: Mat4::IDENTITY.to_cols_array_2d(),
         }
     }
@@ -149,6 +163,7 @@ impl FinishRenderer {
         device: &wgpu::Device,
         scene_view: &wgpu::TextureView,
         depth_view: &wgpu::TextureView,
+        world_shadow_view: &wgpu::TextureView,
     ) {
         let layout = self.pipeline.get_bind_group_layout(0);
         self.bind_group = create_bind_group(
@@ -156,6 +171,7 @@ impl FinishRenderer {
             &layout,
             scene_view,
             depth_view,
+            world_shadow_view,
             &self.sampler,
             &self.uniform_buffer,
         );
@@ -167,6 +183,17 @@ impl FinishRenderer {
 
     pub fn toggle_depth_debug(&mut self, queue: &wgpu::Queue) {
         self.depth_debug = !self.depth_debug;
+        if self.depth_debug {
+            self.shadow_debug = false;
+        }
+        self.write_uniform(queue);
+    }
+
+    pub fn toggle_shadow_debug(&mut self, queue: &wgpu::Queue) {
+        self.shadow_debug = !self.shadow_debug;
+        if self.shadow_debug {
+            self.depth_debug = false;
+        }
         self.write_uniform(queue);
     }
 
@@ -176,7 +203,9 @@ impl FinishRenderer {
     }
 
     pub fn mode_label(&self) -> &'static str {
-        if self.depth_debug {
+        if self.shadow_debug {
+            "shadow-map"
+        } else if self.depth_debug {
             "depth"
         } else if self.enabled {
             "finished"
@@ -202,7 +231,12 @@ impl FinishRenderer {
             0,
             bytemuck::bytes_of(&FinishUniform {
                 inverse_view_projection: self.inverse_view_projection,
-                values: [self.enabled as u32, self.depth_debug as u32, 0, 0],
+                values: [
+                    self.enabled as u32,
+                    self.depth_debug as u32,
+                    self.shadow_debug as u32,
+                    0,
+                ],
             }),
         );
     }
@@ -213,6 +247,7 @@ fn create_bind_group(
     layout: &wgpu::BindGroupLayout,
     scene_view: &wgpu::TextureView,
     depth_view: &wgpu::TextureView,
+    world_shadow_view: &wgpu::TextureView,
     sampler: &wgpu::Sampler,
     uniform_buffer: &wgpu::Buffer,
 ) -> wgpu::BindGroup {
@@ -227,6 +262,10 @@ fn create_bind_group(
             wgpu::BindGroupEntry {
                 binding: 3,
                 resource: wgpu::BindingResource::TextureView(depth_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(world_shadow_view),
             },
             wgpu::BindGroupEntry {
                 binding: 1,

@@ -321,6 +321,7 @@ mod tests {
     fn render_shaders_parse_and_validate() {
         for (name, source) in [
             ("figure.wgsl", include_str!("../../../shaders/figure.wgsl")),
+            ("finish.wgsl", include_str!("../../../shaders/finish.wgsl")),
             ("shadow.wgsl", include_str!("../../../shaders/shadow.wgsl")),
             (
                 "shadow_proxy.wgsl",

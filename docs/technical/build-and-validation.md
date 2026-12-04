@@ -49,6 +49,11 @@ one finite shadow lobe, that lobe-to-proxy scaling matches the reference, and
 that proxies reach the world render packet. The Naga shader test validates
 `shaders/shadow_proxy.wgsl` alongside the foliage backlight path in
 `shaders/dab.wgsl`.
+Runtime reports include `shadow_proxies=<count>` to distinguish missing proxy
+data from a depth-pass or receiver visibility issue; a nonzero count does not
+by itself verify the GPU shadow map contents. Debug key `6` displays the world
+shadow-depth texture (empty texels are black, caster depths are grayscale);
+this separates a populated caster map from a receiver-visibility issue.
 
 ## Autumn reference golden values
 
@@ -101,7 +106,7 @@ Check window creation, GPU adapter/backend diagnostics, resize, movement with
 run, walk and sprint (Q cycles them), jump and strafe, drag look, wheel zoom,
 K follow/free camera, and
 P replay, then the debug layer toggled with `Backquote` (warm/cool/dark presets,
-finish/depth/shadow/brush keys on 4, 5, L, and B), camera obstruction by
+finish/depth/shadow-map/shadow-toggle/brush keys on 4, 5, 6, L, and B), camera obstruction by
 trunks, screenshot capture, runtime reports, and clean shutdown. Compare
 deterministic runtime fields with the Stage 2 checkpoints in `docs/media/`.
 For MSAA, check Low starts at 1×, Balanced/High at 4×, changing presets restores
@@ -109,7 +114,20 @@ their defaults, and the selected-mode diagnostic reports requested and active
 counts (including any fallback reason). Resize and capture in both 1× and 4×.
 For the M5 forest pass, enable shadows with `L`, orbit between the sun-facing
 and shaded sides of the foliage, and confirm crown-lobe shade reaches world
-dabs; figure triangles are not expected to receive that shade yet.
+dabs; figure triangles are not expected to receive that shade yet. Use `6` to
+inspect the world shadow-depth map: black is clear depth and grayscale marks
+casters. A populated map does not prove that the dab receiver samples the
+expected region.
+The 4 Dec Balanced 4× Metal angle captures show the foliage backlight brightening
+when viewed from the sun-facing side. In the same view, toggling the shadow map
+did not make crown-lobe shade on world dabs clearly distinguishable. A later
+depth-debug capture shows a populated world map, with `shadow_proxies=12661`.
+A fixed close view around the hero oak, captured with `--shadows on` and
+`--shadows off`, shows cooler, darker world dabs under the canopy when shadows
+are enabled. This confirms the receiver path is active, but individual
+crown-lobe shadows are not yet cleanly separable from trunk and branch shadows;
+keep user visual acceptance open. Figure triangles remain outside the
+world-map receiver path.
 
 For the painted wanderer, compare the body, hat, cloak and pins with the
 reference views `start`, `close` and `back`, and check the cloak while running.

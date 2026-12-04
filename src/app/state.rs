@@ -375,6 +375,7 @@ impl State {
             format,
             scene_target.color_view(),
             scene_target.depth_view(),
+            shadow_renderer.shadow_view(),
         );
         let sky_strokes = worlds::autumn::sky_dabs::generate();
         let brush_bind_group_layout = dab_renderer.brush_bind_group_layout();
@@ -534,7 +535,7 @@ impl State {
             "Controls: WASD or arrows move (camera-relative), Shift sprint while held, Alt walk while held, Q cycles run/walk/sprint, Space jump, F or RMB strafe, LMB drag look, wheel zoom, K follow/free camera, P replay, Backquote debug keys, Escape close"
         );
         println!(
-            "Debug keys (after Backquote): 1/2/3 clear, +/- zoom, U mutate Dab, B atlas, C copy debug, 4 raw/finish, 5 depth, L shadow, R/H/G/T channels"
+            "Debug keys (after Backquote): 1/2/3 clear, +/- zoom, U mutate Dab, B atlas, C copy debug, 4 raw/finish, 5 depth, 6 shadow map, L shadow, R/H/G/T channels"
         );
         println!(
             "Body asset report: {} (use --body-asset <path> for an override)",
@@ -634,6 +635,7 @@ impl State {
             &self.device,
             self.scene_target.color_view(),
             self.scene_target.depth_view(),
+            self.shadow_renderer.shadow_view(),
         );
         self.surface.configure(&self.device, &self.config);
     }

@@ -15,6 +15,9 @@ var<uniform> settings: FinishSettings;
 @group(0) @binding(3)
 var scene_depth: texture_depth_2d;
 
+@group(0) @binding(4)
+var world_shadow_depth: texture_depth_2d;
+
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -52,6 +55,19 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     );
     let world_h = settings.inverse_view_projection * clip_position;
     let world = world_h.xyz / max(world_h.w, 0.0001);
+
+    if (settings.values.z == 1u) {
+        let shadow_size = vec2<i32>(textureDimensions(world_shadow_depth));
+        let shadow_pixel = min(
+            vec2<i32>(input.uv * vec2<f32>(shadow_size)),
+            shadow_size - vec2<i32>(1),
+        );
+        let shadow_depth = textureLoad(world_shadow_depth, shadow_pixel, 0);
+        if (shadow_depth >= 0.9999) {
+            return vec4<f32>(vec3<f32>(0.025), 1.0);
+        }
+        return vec4<f32>(vec3<f32>(1.0 - shadow_depth), 1.0);
+    }
 
     if (settings.values.y == 1u) {
         if (depth >= 0.9999) {

@@ -96,6 +96,10 @@ pub(crate) fn handle_window_event(
                     state.finish_renderer.toggle_depth_debug(&state.queue);
                     window.request_redraw();
                 }
+                PhysicalKey::Code(KeyCode::Digit6) => {
+                    state.finish_renderer.toggle_shadow_debug(&state.queue);
+                    redraw_with_title(state, window);
+                }
                 PhysicalKey::Code(KeyCode::KeyL) => {
                     state.shadow_renderer.toggle(&state.queue);
                     window.request_redraw();

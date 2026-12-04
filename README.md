@@ -94,9 +94,10 @@ figure paint, and shadow cameras. The world shadow map follows quality
 it through shadow-only ellipsoid proxies, and foliage blends toward a backlit
 palette as the view turns toward the sun. Since world geometry and sun are
 static, the world shadow map is rendered once and reused; the figure shadow map
-still updates each enabled frame. Figure triangles do not yet sample either
-shadow map. Sun shafts, remaining figure/mist parity, user review of edge
-behavior, and full performance measurement are still open (the latter is M7).
+still updates each enabled frame. World dabs receive the world map, but figure
+triangles do not yet sample either shadow map. Sun shafts, remaining figure/mist
+parity, user review of edge behavior, and full performance measurement are still
+open (the latter is M7).
 
 Detailed plan: [Stage 3 Autumn parity plan](docs/plans/stage-3-autumn-parity-plan.md).
 
@@ -139,10 +140,14 @@ carpet, with the reference-scale trees in the background.*
 It was captured with a custom low-density forest profile to expose the sky, not
 with the High preset.*
 
-![Stage 3 M5 foliage backlight and crown-lobe shadows](docs/media/screenshot-1796387532417.png)
+![Stage 3 M5 foliage from the side turned away from the sun](docs/media/screenshot-1796387532417.png)
 
-*Balanced 4× Metal capture: reference crown-lobe proxies cast into the world
-shadow map; foliage backlight follows the view direction.*
+*Balanced 4× Metal capture from the side turned away from the sun.*
+
+![Stage 3 M5 sun-facing foliage backlight](docs/media/screenshot-1796389270012.png)
+
+*At the sun-facing angle, the view-dependent backlight brightens the foliage
+and front-facing paint.*
 
 ## Quick start
 
@@ -240,6 +245,7 @@ Debug keys, active after `Backquote`:
 - `U` — mutate the selected dab;
 - `4` — raw scene / finish pass;
 - `5` — depth/world-position debug;
+- `6` — world shadow-map depth debug (empty areas are black);
 - `L` — toggle static shadows;
 - `B` — show the brush atlas;
 - `R` / `H` / `G` / `T` — switch debug channel;
