@@ -71,6 +71,7 @@ pub(crate) struct State {
     pub(super) backend_name: String,
     pub(super) gpu_timing_supported: bool,
     pub(super) world_runtime: WorldRuntime,
+    pub(super) world_sun: Vec3,
     pub(super) dab_batch: DabBatch,
     pub(super) dab_renderer: DabRenderer,
     pub(super) dynamic_dabs: DynamicDabField,
@@ -236,8 +237,12 @@ impl State {
         let size = window.inner_size();
         let frame = FrameContext::new(size.width.max(1), size.height.max(1), window.scale_factor());
         let surface_raster = world_runtime.surface_raster();
-        let initial_render_frame =
-            WorldRenderFrame::from_world(world_definition, WorldFrame::default(), surface_raster);
+        let initial_render_frame = WorldRenderFrame::from_world(
+            world_definition,
+            WorldFrame::default(),
+            surface_raster,
+            world_sun,
+        );
         let scene_target = SceneTarget::new(
             &device,
             size.width.max(1),
@@ -297,7 +302,8 @@ impl State {
         // The view starts behind the wanderer, facing the way he faces.
         let mut camera_follow = CameraFollow::new();
         camera_follow.face(physics.snapshot().heading_yaw);
-        let mut shadow_renderer = ShadowRenderer::new(&device, &camera_bind_group_layout);
+        let mut shadow_renderer =
+            ShadowRenderer::new(&device, &camera_bind_group_layout, world_sun);
         shadow_renderer.set_enabled(&queue, quality.shadows);
         let world_renderer = WorldRenderer::new(
             &device,
@@ -371,6 +377,7 @@ impl State {
             format,
             sample_count,
             startup.clear,
+            initial_render_frame,
             &brush_bind_group_layout,
             &sky_strokes,
         );
@@ -430,6 +437,7 @@ impl State {
             backend_name: format!("{:?}", adapter_info.backend),
             gpu_timing_supported: adapter_features.contains(wgpu::Features::TIMESTAMP_QUERY),
             world_runtime,
+            world_sun,
             dab_batch,
             dab_renderer,
             dynamic_dabs,

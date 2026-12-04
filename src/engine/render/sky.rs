@@ -1,7 +1,7 @@
 //! Engine-owned sky GPU adapter.
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec3};
+use glam::Mat4;
 use wgpu::util::DeviceExt;
 
 use crate::{
@@ -47,10 +47,11 @@ impl SkyRenderer {
         format: wgpu::TextureFormat,
         sample_count: u32,
         clear: ClearPreset,
+        world: WorldRenderFrame,
         brush_bind_group_layout: &wgpu::BindGroupLayout,
         strokes: &[[f32; 4]],
     ) -> Self {
-        let settings = SkyUniform::for_clear(clear);
+        let settings = SkyUniform::for_clear(clear, world);
         let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("stage-06-sky-settings"),
             contents: bytemuck::bytes_of(&settings),
@@ -193,14 +194,12 @@ impl SkyRenderer {
         settings.camera_up = camera.camera_up;
         settings.viewport = camera.viewport;
         settings.projection[0] = pixel_scale;
-        settings.haze = world.haze;
-        settings.haze_sun = world.haze_sun;
-        settings.haze_params = world.haze_params;
+        settings.set_world(world);
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&settings));
     }
 
     pub fn set_clear(&mut self, queue: &wgpu::Queue, clear: ClearPreset) {
-        self.settings = SkyUniform::for_clear(clear);
+        self.settings.set_clear(clear);
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&self.settings));
     }
 
@@ -239,11 +238,10 @@ fn sky_depth_state() -> wgpu::DepthStencilState {
 }
 
 impl SkyUniform {
-    fn for_clear(_clear: ClearPreset) -> Self {
+    fn for_clear(_clear: ClearPreset, world: WorldRenderFrame) -> Self {
         let top_color = [0.56, 0.68, 0.84, 1.0];
         let horizon_color = [0.60, 0.60, 0.67, 1.0];
         let sun_intensity = 0.90;
-        let sun_direction = Vec3::new(-0.44, 0.50, -0.75).normalize();
 
         Self {
             inverse_view_projection: Mat4::IDENTITY.to_cols_array_2d(),
@@ -256,14 +254,43 @@ impl SkyUniform {
             top_color,
             horizon_color,
             sun: [
-                sun_direction.x,
-                sun_direction.y,
-                sun_direction.z,
+                world.sun_direction[0],
+                world.sun_direction[1],
+                world.sun_direction[2],
                 sun_intensity,
             ],
-            haze: [0.60, 0.60, 0.67, 0.0075],
-            haze_sun: [1.0, 0.89, 0.62, 0.10],
-            haze_params: [50.0, 0.0, 0.0, 1.0],
+            haze: world.haze,
+            haze_sun: world.haze_sun,
+            haze_params: world.haze_params,
         }
+    }
+
+    fn set_world(&mut self, world: WorldRenderFrame) {
+        self.sun[..3].copy_from_slice(&world.sun_direction);
+        self.haze = world.haze;
+        self.haze_sun = world.haze_sun;
+        self.haze_params = world.haze_params;
+    }
+
+    fn set_clear(&mut self, _clear: ClearPreset) {
+        self.top_color = [0.56, 0.68, 0.84, 1.0];
+        self.horizon_color = [0.60, 0.60, 0.67, 1.0];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SkyUniform;
+    use crate::{app::config::ClearPreset, engine::paint::WorldRenderFrame};
+
+    #[test]
+    fn sky_uses_the_world_sun_and_keeps_its_existing_glow_strength() {
+        let world = WorldRenderFrame {
+            sun_direction: [1.0, 0.0, 0.0],
+            ..WorldRenderFrame::default()
+        };
+        let settings = SkyUniform::for_clear(ClearPreset::WARM, world);
+
+        assert_eq!(settings.sun, [1.0, 0.0, 0.0, 0.90]);
     }
 }

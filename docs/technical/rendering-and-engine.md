@@ -87,5 +87,10 @@ groups; the figure target feeds the glaze on world dabs. On resize, surface
 configuration, camera projection, scene targets, depth resources, screenshot
 size, and egui screen descriptors must be updated together.
 
+Autumn has one sun direction, supplied by `AutumnWorldBuilder::sun()`. The app
+passes it to the shared world render frame (terrain and haze), the sky uniform,
+and the shadow-camera matrix; character paint and world dab builders use the
+same source. Both shadow targets currently share that matrix.
+
 Surface format is selected from adapter capabilities; capture code handles the
 actual format rather than assuming a fixed RGBA surface.

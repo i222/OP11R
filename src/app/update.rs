@@ -102,6 +102,7 @@ pub(crate) fn update(state: &mut State) -> Instant {
         state.world_runtime.definition(),
         state.world_runtime.frame(),
         state.world_runtime.surface_raster(),
+        state.world_sun,
     );
     let camera_uniform = state.frame.camera_uniform(render_frame);
     state

@@ -94,6 +94,7 @@ pub(crate) fn runtime_debug_text(state: &State) -> String {
         world_definition,
         state.world_runtime.frame(),
         state.world_runtime.surface_raster(),
+        state.world_sun,
     );
     let haze_100 = render_frame.mist_between(position, position + glam::Vec3::new(0.0, 0.0, 100.0));
     let haze_300 = render_frame.mist_between(position, position + glam::Vec3::new(0.0, 0.0, 300.0));

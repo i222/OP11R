@@ -31,14 +31,18 @@ pub struct WorldRenderFrame {
 }
 
 impl WorldRenderFrame {
+    /// Builds the shared render contract from one world snapshot and its
+    /// unit direction toward the light source.
     pub fn from_world(
         definition: WorldDefinition,
         world_frame: WorldFrame,
         surface: &SurfaceRaster,
+        sun_direction: Vec3,
     ) -> Self {
         let bounds = definition.bounds();
         let haze_settings = definition.config.haze.effective();
         let time = world_frame.time;
+        let sun_direction = sun_direction.normalize_or_zero();
         Self {
             time,
             dt: world_frame.dt,
@@ -46,7 +50,7 @@ impl WorldRenderFrame {
             // supplied separately so dab shaders can derive gusts without
             // making the wind axis rotate from frame to frame.
             wind: [0.8, 0.6],
-            sun_direction: [-0.35, 0.82, 0.42],
+            sun_direction: sun_direction.to_array(),
             sun_intensity: 1.0,
             haze: [
                 haze_settings.color[0],
@@ -128,7 +132,9 @@ impl Default for WorldRenderFrame {
             time: 0.0,
             dt: 0.0,
             wind: [0.0, 0.0],
-            sun_direction: [-0.35, 0.82, 0.42],
+            // A neutral fallback for standalone frames. Runtime frames receive
+            // the active world's sun through `from_world`.
+            sun_direction: Vec3::Y.to_array(),
             sun_intensity: 1.0,
             haze: [
                 HazeSettings::DEFAULT.color[0],
@@ -184,14 +190,32 @@ mod tests {
     fn frame_uniform_is_deterministic_for_one_world_snapshot() {
         let surface = SurfaceField::new().rasterize(17);
         let world_frame = WorldFrame::new(1.0 / 60.0, 2.5, Vec3::new(1.0, 2.0, 3.0), Vec3::ZERO);
-        let first =
-            WorldRenderFrame::from_world(WorldDefinition::autumn_stage1(), world_frame, &surface);
-        let second =
-            WorldRenderFrame::from_world(WorldDefinition::autumn_stage1(), world_frame, &surface);
+        let sun = Vec3::new(-0.44, 0.5, -0.75).normalize();
+        let first = WorldRenderFrame::from_world(
+            WorldDefinition::autumn_stage1(),
+            world_frame,
+            &surface,
+            sun,
+        );
+        let second = WorldRenderFrame::from_world(
+            WorldDefinition::autumn_stage1(),
+            world_frame,
+            &surface,
+            sun,
+        );
 
         assert_eq!(first, second);
         assert_eq!(first.uniform().bounds[2], surface.extent());
         assert_eq!(first.uniform().bounds[3], 17.0);
+        let frame_sun = Vec3::from_array(first.sun_direction);
+        let uniform_sun = Vec3::new(
+            first.uniform().sun[0],
+            first.uniform().sun[1],
+            first.uniform().sun[2],
+        );
+        assert!(frame_sun.distance(sun) < 1e-6);
+        assert!(uniform_sun.distance(frame_sun) < 1e-6);
+        assert_eq!(first.uniform().sun[3], 1.0);
     }
 
     #[test]
@@ -214,7 +238,8 @@ mod tests {
         let mut definition = WorldDefinition::autumn_stage2();
         definition.config.haze = HazeSettings::NONE;
         let surface = SurfaceField::from_config(definition.config).rasterize(17);
-        let frame = WorldRenderFrame::from_world(definition, WorldFrame::default(), &surface);
+        let frame =
+            WorldRenderFrame::from_world(definition, WorldFrame::default(), &surface, Vec3::Y);
 
         assert_eq!(frame.haze_params[3], 0.0);
         assert_eq!(

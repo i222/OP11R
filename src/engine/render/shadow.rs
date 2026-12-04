@@ -7,6 +7,7 @@ use wgpu::util::DeviceExt;
 use crate::engine::render::depth::DEPTH_FORMAT;
 
 const SHADOW_SIZE: u32 = 1024;
+const LIGHT_CAMERA_DISTANCE: f32 = 40.0;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -28,8 +29,12 @@ pub struct ShadowRenderer {
 }
 
 impl ShadowRenderer {
-    pub fn new(device: &wgpu::Device, camera_bind_group_layout: &wgpu::BindGroupLayout) -> Self {
-        let light_view_projection = light_view_projection();
+    pub fn new(
+        device: &wgpu::Device,
+        camera_bind_group_layout: &wgpu::BindGroupLayout,
+        sun_direction: Vec3,
+    ) -> Self {
+        let light_view_projection = light_view_projection(sun_direction);
         let shadow_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("stage-07-shadow-depth"),
             size: wgpu::Extent3d {
@@ -206,8 +211,29 @@ impl ShadowRenderer {
     }
 }
 
-fn light_view_projection() -> Mat4 {
-    let light_position = Vec3::new(-20.0, 28.0, 18.0);
+fn light_view_projection(sun_direction: Vec3) -> Mat4 {
+    let light_position = sun_direction.normalize() * LIGHT_CAMERA_DISTANCE;
     Mat4::orthographic_rh(-28.0, 28.0, -28.0, 28.0, 0.1, 80.0)
         * Mat4::look_at_rh(light_position, Vec3::ZERO, Vec3::Y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::light_view_projection;
+    use glam::Vec3;
+
+    #[test]
+    fn shadow_camera_looks_from_the_world_sun() {
+        let sun_direction = Vec3::new(-0.44, 0.5, -0.75).normalize();
+        let light_view_projection = light_view_projection(sun_direction);
+        let origin = light_view_projection.project_point3(Vec3::ZERO);
+        let toward_sun = light_view_projection.project_point3(sun_direction * 10.0);
+
+        assert!((origin.x - toward_sun.x).abs() < 1e-5);
+        assert!((origin.y - toward_sun.y).abs() < 1e-5);
+        assert!(
+            toward_sun.z < origin.z,
+            "points toward the sun must be nearer the shadow camera"
+        );
+    }
 }
