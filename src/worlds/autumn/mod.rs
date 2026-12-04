@@ -449,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn high_quality_reference_layers_stay_within_five_percent_of_budget() {
+    fn high_quality_layers_stay_within_five_percent_of_budget() {
         let definition = WorldDefinition::autumn_stage2().with_quality(QualityPreset::High);
         let mut progress = |_, _| {};
         let output = AutumnWorldBuilder.build(definition, &mut progress);
@@ -481,8 +481,10 @@ mod tests {
             output.layout.objects().len()
         );
 
-        // The reference bark and leaf totals are golden-checked; the Foliage
-        // packet also contains 33,372 existing ground-foliage dabs.
+        // Bark and forest leaves are golden totals. The other layers are this
+        // crate's own budgets at floor_density 0.72: they guard against drift,
+        // not against the reference. The Foliage packet also contains 33,372
+        // existing ground-foliage dabs.
         let layer_budgets = [
             (DabLayerKind::Terrain, 0),
             (

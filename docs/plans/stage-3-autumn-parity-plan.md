@@ -1,11 +1,13 @@
 # Stage 3 — Autumn Parity Plan
 
 Status: the decisions in section 7 are settled. Milestones M1, M2 and M3 are
-implemented in code (see their status notes in section 5), with the manual macOS
-checks still open. M0 is closed: the baseline is recorded and the golden values are
-checked by Rust tests; the reference views and the reference-noise measurement were
-dropped (D8). M4 is in progress: the reference forest is ported and matches the golden
-dump at full density. The user judges the visual match by eye (D8).
+implemented in code (see their status notes in section 5). The manual macOS checks
+for M1–M3 passed on 4 Dec 2026; the pointer-lock spike is still open. M0 is closed:
+the baseline is recorded and the golden values are checked by Rust tests; the
+reference views and the reference-noise measurement were dropped (D8). M4 is
+complete: the reference forest matches the golden dump at full density, and the user
+declared M4 ready on 3 Dec 2026 (D8). M5 starts after the MSAA spike (R2) is run and
+recorded.
 
 Scope: the Autumn wood only. The reference is the original Oil Paint web project
 (`scene=autumn`). It is read-only and never vendored here. Files are cited by
@@ -70,6 +72,9 @@ Everything else maps onto existing crates and code:
 
 ### 2.1 Capability matrix
 
+The "Ours" and "Verdict" columns describe the tree at the start of Stage 3. For the
+current state, see section 3 and the milestone status notes in section 5.
+
 Verdict legend: **Ready** present; **Tune** present, parameters differ; **Port**
 new code on the existing toolkit; **Spike** prove on macOS first; **Dep** needs a
 new crate; **Budget** works, cost must be measured.
@@ -126,9 +131,18 @@ each milestone changed since then.
   wanderer is shaded from one side while his cast shadow falls as if lit from another.
   M5 moves all of them to the world's sun, because that changes the picture.
 - **Haze density** was lowered at the user's request (0.0075 against the reference
-  0.0105). It stays unless D5 changes it.
-- **Tree positions** come from `SeedStream` and related hashes, not from the
-  reference LCG. Composition is similar in statistics, not in coordinates (D6).
+  0.0105). It stays unless D5 changes it. The mist also starts 50 m from the eye:
+  `mist_between` subtracts `haze_params.x = 50` (`shaders/dab.wgsl`,
+  `src/engine/render/sky.rs`), and the reference has no start distance. Accepted on
+  4 Dec 2026; M5 keeps it.
+- **Tree planting** uses the reference LCG and forest loop order (M4, D6), in
+  `src/worlds/autumn/rng.rs`, `forest.rs` and `forest_grow.rs`. The ground and scatter
+  layers (TreeFloor, Path, Foliage grass and leaves, Undergrowth, Flowers) still use
+  `legacy_mix` hashes (`src/engine/world/seed.rs`), so their positions are not the
+  reference's. Their counts are this crate's own budgets, not reference counts (M4).
+- **Carpet noise.** The reference's ground shader samples its own noise texture
+  (`tNoise`, scales 13 and 3.7). The carpet ring samples a seeded, mipmapped 256²
+  noise sheet (`src/engine/render/noise_sheet.rs`), so the grain differs in detail.
 - **Spawn.** The original starts at START (0, 78) with yaw π, which faces the
   clearing along −z. Ours starts at `player_start_z` with `heading_yaw: 0.0`
   (`src/engine/world/definition.rs`). Verify our heading convention, then align.
@@ -287,8 +301,9 @@ measurement were dropped, so M5 uses analytic checks, not tolerances.
 
 ### M1 — Mechanics and collisions (L)
 
-Status: implemented in code, automated checks pass. Open: the manual macOS walk
-into a near trunk, recorded, and the pointer-lock spike. Until the spike is done,
+Status: implemented in code, automated checks pass. The manual macOS walk into a
+near trunk, recorded, passed on 4 Dec 2026. Open: the pointer-lock spike. Until the
+spike is done,
 left-mouse drag provides look and right mouse provides strafe without pointer lock.
 
 - Replace the dynamic capsule with a KCC controller, in a new module proposed as
@@ -322,8 +337,8 @@ winit 0.30 on macOS does not deliver its presses to the application, so the
 original toggle could never fire there. The cycle steps on the press and ignores
 key repeat.
 The automated gates pass: transition log, planted-foot slide 0.00 cm for walk,
-run and sprint, playback rate, finger count, and a per-frame pose bound. Manual
-macOS visual verification remains pending. The painted wanderer is M3 (see
+run and sprint, playback rate, finger count, and a per-frame pose bound. The manual
+macOS visual verification passed on 4 Dec 2026. The painted wanderer is M3 (see
 below). Not ported: the anymove page's finger blend (its hand clip is not
 vendored), and the reference's slope tilt and pelvis drop, so planted feet keep
 their landing height on uneven ground.
@@ -340,8 +355,9 @@ their landing height on uneven ground.
 
 ### M3 — Wanderer painting (L)
 
-Status: implemented in code, automated checks pass. Open: the manual macOS visual
-review by the user, by eye, against the reference's `start`, `close` and `back` (D8). The body, hat and
+Status: implemented in code, automated checks pass. The manual macOS visual review
+by the user, by eye, against the reference's `start`, `close` and `back` (D8) passed on
+4 Dec 2026. The body, hat and
 cloak are three-tone triangles (`shaders/figure.wgsl`) and replace the debug mesh;
 the orange pinned marker and the ground ring stay. Pins, hat and cloak are dabs.
 Moved to M5: the figure shade map and glaze, and the tree shade term (`sunAt`) on
@@ -366,20 +382,23 @@ the wanderer's paint. Deviations: `docs/technical/character-paint.md`.
 - Floor: carpet and growth parameters from 4.6. Copy the litter palettes exactly.
   Match understorey counts.
 - Sky strokes (2600).
-- Exit (analytic, D8): tree count per tier equals the golden dump. Per-layer totals are
-  within ±5% of the reference-derived totals. The litter palettes equal the reference's
-  values in a unit test. The user reviews the wood by eye.
+- Exit (analytic, D8): tree count per tier equals the golden dump. Bark and forest-leaf
+  totals equal the golden dump. The other layers are checked within ±5% of this crate's
+  own budgets, which guard against drift; they are not reference-derived. The litter
+  palettes equal the reference's values (checked by hand against `floor.js` and
+  `common.js`, and guarded by a unit test). The user reviews the wood by eye.
 
-Status: implementation and automated budget checks are complete; the current
-High/Metal capture is the visual checkpoint awaiting user review. The reference
+Status: complete. The user declared M4 ready on 3 Dec 2026. The reference
 RNG and forest loop order (D6), planting (corridor, tiers, species, landmarks),
 growth (trunk rings and sides, limbs, leaves, bark marks, and understorey), and
 bark/leaf dabs are checked against the golden dump at full forest and dab
 density. Tree and leaf colours use the reference `paint3` and `jitter` with the
 sun term only: cast shadows, view-dependent backlight, mist, gust pale-back, and
-the reference `lobes` (its shade scene) are not ported yet.
-The reference litter palette, `paint3` and `jitter` are tested and used by the
-finite ground-leaf and tree-floor dab generators. Both camera-driven floor rings
+the reference `lobes` (its shade scene) are not ported yet. Owners, set on 4 Dec 2026:
+cast shadows, backlight, mist and `lobes` in M5; gust pale-back in M6.
+The reference litter palette, `paint3` and `jitter` are used by the finite
+ground-leaf and tree-floor dab generators. The palette was checked by hand against
+`floor.js` and `common.js`, and a unit test guards the copied values. Both camera-driven floor rings
 now use the reference carpet/growth grids and `hash4` identities in WGSL; they
 sample the shared height/classification raster and seeded, mipmapped 256² noise
 sheet, with `floor_density` selecting stable subsets. The old CPU ring
@@ -387,35 +406,64 @@ representatives are no longer submitted. Growth and carpet GPU slot budgets are
 checked. The sky pass now submits 2,600 GPU-instanced brush strokes generated
 from the reference `rng(515)` stream, with its screen-space size, palette,
 jitter, and brush-cell rules. High-quality tests check each dab layer against
-its expected budget within ±5%; bark and forest-leaf counts are tied to the
-golden totals, while the combined Foliage layer also includes the existing
-33,372 ground-foliage dabs. Stop at this High/Metal visual checkpoint for the
-user's review before starting M5.
+its budget within ±5%; bark and forest-leaf counts are tied to the golden
+totals, while the combined Foliage layer also includes the existing
+33,372 ground-foliage dabs. The budgets of the other layers are this crate's own
+(see the note in section 3), so they guard against drift rather than against the
+reference. The High/Metal checkpoint was accepted with the M4 review.
 
 ### M5 — Light, shade, mist and finish (L)
 
+Status: not started. The gate passed: the manual macOS checks for M1–M3 passed on
+4 Dec 2026. Before M5 starts, the MSAA spike (R2) must be run on macOS and recorded here.
+
 - Sun shade map at 4096×2560 (fallback 2048×1280 on low). Per-dab shade lookup with
   bias 0.0009. 5-tap soft figure shadow.
+- Figure shade map and glaze, moved from M3: the figure shade map is 256² over ±3.2 m
+  (section 4.7). The glaze multiplies by (0.5, 0.38, 0.46) and adds (0.03, 0.02, 0.06).
+  The bounce on figure undersides is (0.1, 0.045, 0.0). The wanderer's paint reads
+  `sunAt`.
+- Backlight and the reference `lobes` (its shade scene) move here from M4.
 - MSAA 4× colour target with resolve, and alpha-to-coverage on dab pipelines. The
   depth strategy comes from the spike: MSAA depth resolve, or a separate
-  single-sample depth pass.
-- Sun shafts in `shaders/finish.wgsl`: 22 steps over min(far, 85) m, off on low.
-- Haze per D5.
+  single-sample depth pass. Scope: every pipeline that draws into the scene target, all
+  in `src/engine/render/`: `sky.rs`, `figure.rs`, `dabs.rs`, `terrain.rs`,
+  `floor_rings.rs`, `world.rs`, `shadow.rs`, `finish.rs`, `depth.rs` and
+  `scene_target.rs`.
+- Sun shafts in `shaders/finish.wgsl`: 22 steps over min(far, 85) m, off on low. The
+  reference loop (`src/oilpaint/finish.js`, shafts block at lines 63–79) also uses
+  weight `exp(-t·reach·0.022)`, thickness `1 - exp(-reach·0.03)`, the offset 0.34, gain
+  0.8, glow `(1.0, 0.86, 0.56)·(0.16 + 0.95·sunward^2.5)`, and a streak from `tNoise`.
+- Haze: density 0.0075 by default (D5). The reference density 0.0105 is a switch in the
+  quality preset and the startup dialog, with no new CLI flag. The 50 m start offset
+  stays (section 3). The formula is the reference `mistBetween`
+  (`src/oilpaint/common.js`), with `uFocus` taken as the wanderer's position.
+- One world sun: the sky, terrain, mist, shade map light and wanderer all take
+  `AutumnWorldBuilder::sun()`, normalize(-0.44, 0.5, -0.75). Copies to remove: the sky's
+  own vector (`src/engine/render/sky.rs`), `WorldRenderFrame::from_world`
+  (-0.35, 0.82, 0.42), and the shadow light (-20, 28, 18) in
+  `src/engine/render/shadow.rs`.
+- Basic CPU phase timers are added here, so the cost record has per-phase numbers. GPU
+  timestamps stay in M7.
 - Exit (analytic, D8):
   - One world sun: the trees, the wanderer, the sky, the terrain and the shade maps read
     the same vector from the world, checked by a test.
   - Shade map: 4096×2560 (2048×1280 on low), box ±165×±104 m, bias 0.0009.
   - Sun shafts: 22 steps over min(far, 85) m, off on low. Finish: varnish 0.22.
-  - Haze at 100 m and 300 m equals the reference formula, checked by a test.
+  - Mist at 100 m and 300 m equals the reference `mistBetween` with the accepted 50 m
+    start, checked by a test.
   - Per-layer dab counts stay within ±5% of the M4 totals.
-  - Cost recorded against the M0 baseline (CPU time per phase; GPU time with M7).
+  - Cost recorded against the M0 baseline: CPU time per phase (basic timers added in
+    M5), GPU time with M7.
   - No shimmer check on a still camera. The scene moves by design (wind, dynamic leaves,
     the wanderer's pose), so a frame-to-frame threshold would not measure shimmer.
+  - The user reviews the lit wood, the wanderer and the mist by eye (D8).
 
 ### M6 — Atmosphere and dynamics (M)
 
 - Wind: the reference `gustAt`, plus the CPU wind field from `src/main.js` (speed
   0.4 + 3.2·gust² m/s). It drives leaves, grass, bracken and the cloak.
+- Gust pale-back on the trees, moved here from M4.
 - Falling leaves 2400 (900 on low) and kick 260, with a sun/shade term from the
   shade map.
 - Exit: leaves visible near the wanderer. Kick on footfalls above 2.4 m/s. Frame
@@ -498,6 +546,17 @@ the plan was revised. The options below are kept for reference.
 | D8 | The user judges the visual match by eye. The gate is analytic: exact formulas, counts and constants. Reference views, the reference-noise measurement and image metrics are dropped. |
 | D9 | Comparison and capture scripts stay outside the repository, in `tmp/parity-tools/`, with a README. They come back only when the user asks. |
 
+Decisions of 4 Dec 2026 (answers to the pre-M5 questions):
+
+- Gate: the manual macOS checks for M1–M3 passed. The pointer-lock spike stays open (M1).
+- Mist: the 50 m start offset is kept and recorded as a deviation (section 3). M5 checks
+  the mist against the reference `mistBetween` with this offset.
+- Density switch (D5): the default stays 0.0075. The reference 0.0105 is a switch in the
+  quality preset and the startup dialog. No new CLI flag.
+- Leftovers: cast shadows, backlight, mist and `lobes` go to M5. Gust pale-back goes to M6.
+- Cost: basic CPU phase timers are added in M5. GPU timestamps stay in M7.
+- Start: M5 starts only after the MSAA spike (R2) is run and recorded.
+
 Options as originally asked:
 
 - **D1 Controls.**
@@ -539,7 +598,7 @@ Options as originally asked:
 | ID | Risk | Mitigation |
 |---|---|---|
 | R1 | Frame cost on the GT 750M | M0 baseline, presets, D3 target, budgets measured at every milestone |
-| R2 | MSAA with depth on Metal | Spike before M5. Fallback: alpha-to-coverage without MSAA on low |
+| R2 | MSAA with depth on Metal | Spike before M5, not run as of 4 Dec 2026. Fallback: alpha-to-coverage without MSAA on low |
 | R3 | macOS pointer lock through winit `Locked` | Spike: relative deltas, cursor hidden, restored on focus loss. Fallback: RMB look |
 | R4 | Rapier 0.36 KCC differs from the JS 0.21 KCC | Scripted tests per behaviour; tune to tests, not to memory |
 | R5 | Character port is large (animator about 600 lines, player about 380, cloak about 220) | Split into M2 and M3, each with its own gate |

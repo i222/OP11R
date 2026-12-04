@@ -59,8 +59,11 @@ mod tests {
 
     use super::{LIGHT, MIDDLE, SHADE, jitter, paint3};
 
+    // Guards the copied constants against accidental edits. The values were
+    // checked by hand against `LIT_L`, `LIT_M` and `LIT_S` in the reference's
+    // `src/world/floor.js`; this test does not read the reference itself.
     #[test]
-    fn litter_palette_matches_the_reference_values() {
+    fn litter_palette_constants_are_unchanged() {
         assert_eq!(
             LIGHT,
             [

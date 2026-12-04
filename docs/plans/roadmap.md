@@ -50,7 +50,8 @@ presentation, and camera behavior. Pixel parity is not promised.
 
 Detailed plan: [Stage 3 Autumn parity plan](stage-3-autumn-parity-plan.md).
 Milestones M1 (mechanics and collisions), M2 (locomotion) and M3 (the painted
-wanderer) are implemented; their manual macOS checks are still open.
+wanderer) are implemented; their manual macOS checks passed on 4 Dec 2026. The
+pointer-lock spike is still open.
 
 ## After Stage 3
 

@@ -126,7 +126,7 @@ Automated, in `cargo test`, in the modules under `src/engine/character/figure/`:
 - `contracts::figure`: GPU struct sizes match the shader.
 - `render::figure`: `figure.wgsl` parses and validates with naga.
 
-Not automated, pending a macOS run (`cargo run --release -- --clear warm`):
+Manual macOS checks (`cargo run --release -- --clear warm`), passed on 4 Dec 2026:
 visual review against the reference views `start`, `close` and `back`; hat
 winding and normals; grain and edge quality on screen; the cloak in gusts.
 

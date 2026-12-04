@@ -109,10 +109,11 @@ including the disagreement between his shading and his cast shadow.
 after that many seconds of run time, then quits. The README's CLI section has the
 details. The baseline below was taken this way on the development Mac (NVIDIA
 GeForce GT 750M, Metal), at 800×500 (1600×1000 pixels at 2× scale), with
-`--no-setup --max-fps 60 --capture-after 20`. It compares the HEAD build with the
-working tree. HEAD here is commit `97f1331`, the state before M4, plus the `src/app/`
-capture files of this change, so that both builds take the same flag. Its engine and
-world code are HEAD's:
+`--no-setup --max-fps 60 --capture-after 20`. It compares the HEAD rows, commit
+`97f1331` (the state before M4), with the working-tree rows, which hold the M4 changes
+now committed in `c8c98f9` and `9f09e14`. Both builds include the `src/app/` capture
+files, so both take the same flag. The engine and world code of each row is its own
+build's:
 
 | Preset | Build | Tree objects (near / middle / far) | Bark dabs (`Tree` layer) | Leaf dabs (`Foliage` layer) | Frame interval (`dt_ms`) |
 | --- | --- | --- | --- | --- | --- |
@@ -127,15 +128,18 @@ At High the working tree matches the golden constants: 3109 trees (`TREE_COUNT`)
 tiers 403 / 718 / 1988, bark 106 345 (`BARK_TOTAL`), and 566 332 forest leaves
 (`LEAF_TOTAL`) plus the 33 372 dabs of `foliage_dabs`, which the port does not change.
 
-The M4 High budget test checks every static dab layer within ±5% and also checks
-the reference carpet (663,552 slots), growth (221,184 slots), and sky (2,600
-strokes) budgets. At `floor_density=0.72`, the current static layer targets are
-Tree 106,345; TreeFloor 151,212; Path 4,200; Foliage 599,704; Undergrowth
-12,960; and Flowers 691. Foliage includes the 33,372 existing ground dabs
-alongside the reference forest leaves. `sky.wgsl` is included in the Naga shader
-validation test.
+The M4 High budget test checks the static dab layers within ±5%, and the carpet
+(663,552 slots), growth (221,184 slots) and sky (2,600 strokes) budgets. Bark
+(106,345) and forest leaves (566,332) are golden totals. The other layers are this
+crate's own budgets, which guard against drift and are not reference counts. At
+`floor_density=0.72` they are: TreeFloor 151,212 (`PER_TREE_DAB_TARGET` 1,500 and the
+per-tree classes), Path 4,200 (`PATH_DAB_COUNT`), Undergrowth 12,960
+(`UNDERGROWTH_DAB_TARGET` 18,000), and Flowers 691 (`FLOWER_DAB_TARGET` 960). Foliage
+(599,704) is the 566,332 forest leaves plus the 33,372 existing ground-foliage dabs
+(`GRASS_DAB_TARGET` 45,000 and `LEAF_DAB_TARGET` 1,350, scaled by 0.72).
+`sky.wgsl` is included in the Naga shader validation test.
 
-Capture the M4 visual checkpoint on macOS with:
+Capture a High checkpoint on macOS with:
 
 ```sh
 cargo run --release -- --no-setup --quality high --resolution 800x500 --clear warm --capture-after 6
