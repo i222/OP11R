@@ -83,7 +83,8 @@ native input
   → wanderer paint (triangles and dabs, on the terrain height)
   → dynamic, ring, and character dab uploads; figure triangle upload
   → shared camera/world-frame upload
-  → tree shadow pass → figure shadow pass (ring and wanderer triangles)
+  → world shadow pass (tree meshes and crown-lobe proxies, cache miss only)
+  → figure shadow pass (ring and wanderer triangles)
   → sky/terrain/world/figure/dab scene pass (sample-count-aware)
   → color resolve and WGSL minimum-of-four depth resolve when 4× is active
   → finish pass

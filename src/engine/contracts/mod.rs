@@ -29,5 +29,6 @@ pub(crate) use layout::{
 };
 pub(crate) use packets::{
     ColliderPacket, DabLayerPacket, DabRange, GeometryRange, PhysicsPacket, RenderObjectPacket,
-    RepresentationRenderPacket, SurfaceRenderPacket, WorldRenderPacket,
+    RepresentationRenderPacket, ShadowProxyInstance, SurfaceRenderPacket, WorldGeometryPacket,
+    WorldRenderPacket,
 };

@@ -31,7 +31,7 @@ remain 1×. Resize recreates the attachments and refreshes the resolve bindings.
 
 ## Pass order
 
-1. tree shadow depth pass;
+1. world shadow depth pass on the initial enabled frame (cached afterward);
 2. figure shadow depth pass: the debug ring and the painted wanderer's triangles;
 3. scene pass: sky, terrain, world, figure, and dab/floor-ring pipelines; color
    resolves here when 4× is active;
@@ -52,6 +52,13 @@ The brush atlas exposes RGB, height, coverage, and streak channels. The WGSL
 dab pass applies coverage, streak, height/impasto, wind/glaze parameters, and
 the shared aerial-perspective contract.
 
+The ordinary `Foliage` profile stores a fully backlit palette endpoint in
+`secondary_color`; `dab.wgsl` blends toward it by
+`pow(max(dot(view, sun), 0), 2)`. The palette endpoints are generated on the CPU,
+and the shader uses the shared world-sun direction, so the backlight changes
+with the view without rebuilding dab buffers. `FoliageCore` keeps its dark
+anchor color.
+
 Surface-laid dabs use terrain normals and remain pinned in world coordinates.
 Tree, foliage, and growth-ring dabs may use camera-facing semantics. The
 wanderer's pins, hat, and cloak are camera-facing cards written as surface-laid
@@ -69,6 +76,10 @@ builder adds path, trees, floor, foliage, flowers, and undergrowth packets. The
 tree layer holds each tree's bark marks in their own range, so representation LOD
 fades a tree as a unit; the foliage layer holds the reference leaves, with the
 ground foliage appended, and fades them per dab in the shader.
+Reference crown lobes also travel through the CPU render packet as shadow-only
+ellipsoid proxies: a detail-1 icosphere at `0.36 ×` the lobe radius, squashed to
+`0.8 ×` on the vertical axis. `ShadowProxyRenderer` draws them only in the world
+shadow-depth pass; it does not add color geometry or alter the figure shadow pass.
 
 Representation LOD uses stable near/middle/far weights and hysteresis. The
 carpet and growth rings evaluate their reference grids and stable dab identities
@@ -87,15 +98,21 @@ is 256×256. Each map has its own orthographic camera, with the figure camera
 following the character. Terrain and world dabs sample the world map. Dab layers
 that request a figure glaze sample the figure map with five taps, spaced by
 1.5 texels; the depth bias and filter radius come from the world shadow contract.
+The static world map is rendered once per world and reused; a dedicated shadow
+vertex buffer keeps camera-driven color-LOD fades from invalidating it. The
+figure map remains dynamic and is rendered each enabled frame.
 The logical Depth32 footprint is 10.25 MiB on Low and 40.25 MiB on Balanced/High;
 runtime diagnostics report this estimate. Full-scene performance profiling
 is deferred to M7.
 
 Autumn supplies one normalized sun direction through `AutumnWorldBuilder::sun()`.
 The app passes it to the sky, terrain and haze frame, figure paint, and both
-shadow cameras. On resize, surface configuration, camera projection, scene
-targets, depth resources, screenshot size, and egui screen descriptors must be
-updated together.
+shadow cameras. Terrain and world dabs sample the world depth map; dab layers
+that request figure glaze sample the separate figure map. Figure triangles do
+not yet sample either map, so crown proxies currently shade world dabs but do
+not cast visible shade onto the wanderer. On resize, surface configuration,
+camera projection, scene targets, depth resources, screenshot size, and egui
+screen descriptors must be updated together.
 
 Surface format is selected from adapter capabilities; capture code handles the
 actual format rather than assuming a fixed RGBA surface.

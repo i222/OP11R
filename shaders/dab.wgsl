@@ -355,7 +355,21 @@ fn vs_main(
 
     var output: VertexOutput;
     output.clip_position = camera.view_projection * vec4<f32>(position, 1.0);
-    output.color = instance.color_cell.rgb;
+    var dab_color = instance.color_cell.rgb;
+    var secondary_color = instance.secondary_color.rgb;
+    if (
+        instance.effects.w > 0.5
+            && instance.effects.w < 1.5
+            && alive > 0.001
+    ) {
+        let view_delta = camera.camera_position.xyz - anchor;
+        let view_direction = view_delta / max(length(view_delta), 0.0001);
+        let sunward = max(dot(view_direction, camera.world.sun.xyz), 0.0);
+        let through = sunward * sunward;
+        dab_color = mix(dab_color, secondary_color, through);
+        secondary_color = dab_color * 1.16;
+    }
+    output.color = dab_color;
     var flip = 1.0;
     if (instance.effects.y > 0.5 && fract(instance.effects.z * 7.13) > 0.5) {
         flip = -1.0;
@@ -368,7 +382,7 @@ fn vs_main(
     let brush_local_uv = brush_corner * 0.5 + vec2<f32>(0.5);
     output.brush_uv =
         (vec2<f32>(cell_x, cell_y) + brush_local_uv * 0.96 + vec2<f32>(0.02)) / vec2<f32>(4.0, 2.0);
-    output.secondary_color = instance.secondary_color.rgb;
+    output.secondary_color = secondary_color;
     output.brush_axis = vec4<f32>(
         dot(width_axis, camera.camera_right.xyz),
         dot(width_axis, camera.camera_up.xyz),

@@ -66,7 +66,9 @@ mod tests {
         engine::world::seed::WorldSeed,
         engine::world::{SceneId, WorldDefinition, WorldFrame},
         engine::{
-            contracts::{PhysicsPacket, SurfaceRenderPacket, WorldRenderPacket},
+            contracts::{
+                PhysicsPacket, SurfaceRenderPacket, WorldGeometryPacket, WorldRenderPacket,
+            },
             runtime::WorldRuntime,
         },
     };
@@ -92,8 +94,7 @@ mod tests {
                 Vec::new(),
                 RepresentationLodPolicy::default(),
                 SurfaceRenderPacket::from_surface(&surface_raster),
-                Vec::new(),
-                Vec::new(),
+                WorldGeometryPacket::default(),
                 Vec::new(),
                 Vec::new(),
             );

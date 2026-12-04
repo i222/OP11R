@@ -322,6 +322,10 @@ mod tests {
         for (name, source) in [
             ("figure.wgsl", include_str!("../../../shaders/figure.wgsl")),
             ("shadow.wgsl", include_str!("../../../shaders/shadow.wgsl")),
+            (
+                "shadow_proxy.wgsl",
+                include_str!("../../../shaders/shadow_proxy.wgsl"),
+            ),
             ("dab.wgsl", include_str!("../../../shaders/dab.wgsl")),
             (
                 "terrain.wgsl",

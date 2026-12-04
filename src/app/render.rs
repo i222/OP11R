@@ -86,25 +86,28 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
     };
 
     if state.shadow_renderer.is_enabled() {
-        {
-            let mut _shadow_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("stage-10-shadow-pass"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: state.shadow_renderer.shadow_view(),
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
+        if state.shadow_renderer.world_shadow_needs_render() {
+            {
+                let mut _shadow_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("stage-10-shadow-pass"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: state.shadow_renderer.shadow_view(),
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
                     }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            state.world_renderer.render_shadow(
-                &mut _shadow_pass,
-                state.shadow_renderer.shadow_camera_bind_group(),
-            );
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                state.world_renderer.render_shadow(
+                    &mut _shadow_pass,
+                    state.shadow_renderer.shadow_camera_bind_group(),
+                );
+            }
+            state.shadow_renderer.mark_world_shadow_rendered();
         }
 
         {

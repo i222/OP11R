@@ -132,9 +132,10 @@ winding and normals; grain and edge quality on screen; the cloak in gusts.
 ## Deviations from the reference
 
 1. **No figure self-shadow or tree shade in figure color.** The triangles do not
-   sample either shadow map, and the reference's tree shade term `sunAt` is not
-   ported. The separate figure map is currently used only by dab layers that
-   opt into figure glaze.
+   sample either shadow map, and the reference's `sunAt` term for figure color
+   is not ported. Crown proxies cast into the world map, but only world dabs
+   sample that map; the separate figure map is used by dab layers that opt into
+   figure glaze.
 2. **No lantern term.** The reference's `uLamp` is zero in the Autumn scene, so
    the term is not ported.
 3. **Minimum screen size ignored.** The reference gives camera-facing cards a

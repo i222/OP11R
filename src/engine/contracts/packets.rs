@@ -26,6 +26,35 @@ pub(crate) struct GeometryRange {
     pub count: usize,
 }
 
+/// An ellipsoid proxy submitted only to the world's shadow-depth pass.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShadowProxyInstance {
+    pub center: Vec3,
+    pub radii: Vec3,
+}
+
+/// Geometry buffers and their shadow-only companions for one world snapshot.
+#[derive(Default)]
+pub(crate) struct WorldGeometryPacket {
+    vertices: Vec<GridVertex>,
+    ranges: Vec<GeometryRange>,
+    shadow_proxies: Vec<ShadowProxyInstance>,
+}
+
+impl WorldGeometryPacket {
+    pub(crate) fn new(
+        vertices: Vec<GridVertex>,
+        ranges: Vec<GeometryRange>,
+        shadow_proxies: Vec<ShadowProxyInstance>,
+    ) -> Self {
+        Self {
+            vertices,
+            ranges,
+            shadow_proxies,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct DabRange {
     pub object_id: ObjectId,
@@ -139,6 +168,7 @@ pub struct WorldRenderPacket {
     surface: SurfaceRenderPacket,
     geometry_vertices: Vec<GridVertex>,
     geometry_ranges: Vec<GeometryRange>,
+    shadow_proxies: Vec<ShadowProxyInstance>,
     dab_ranges: Vec<DabRange>,
     dab_layers: Vec<DabLayerPacket>,
 }
@@ -148,17 +178,22 @@ impl WorldRenderPacket {
         objects: Vec<RenderObjectPacket>,
         representation_lod_policy: RepresentationLodPolicy,
         surface: SurfaceRenderPacket,
-        geometry_vertices: Vec<GridVertex>,
-        geometry_ranges: Vec<GeometryRange>,
+        geometry: WorldGeometryPacket,
         dab_ranges: Vec<DabRange>,
         dab_layers: Vec<DabLayerPacket>,
     ) -> Self {
+        let WorldGeometryPacket {
+            vertices: geometry_vertices,
+            ranges: geometry_ranges,
+            shadow_proxies,
+        } = geometry;
         Self {
             objects,
             representation_lod_policy,
             surface,
             geometry_vertices,
             geometry_ranges,
+            shadow_proxies,
             dab_ranges,
             dab_layers,
         }
@@ -189,6 +224,10 @@ impl WorldRenderPacket {
 
     pub fn geometry_ranges(&self) -> &[GeometryRange] {
         &self.geometry_ranges
+    }
+
+    pub fn shadow_proxies(&self) -> &[ShadowProxyInstance] {
+        &self.shadow_proxies
     }
 
     pub fn dab_ranges(&self) -> &[DabRange] {

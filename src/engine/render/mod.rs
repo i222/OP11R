@@ -11,6 +11,7 @@ pub(crate) mod floor_rings;
 pub(crate) mod noise_sheet;
 pub(crate) mod scene_target;
 pub(crate) mod shadow;
+pub(crate) mod shadow_proxy;
 pub(crate) mod sky;
 pub(crate) mod terrain;
 pub(crate) mod terrain_mesh;

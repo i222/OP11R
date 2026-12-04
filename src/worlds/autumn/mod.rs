@@ -27,9 +27,10 @@ use crate::{
     engine::{
         contracts::{
             ColliderKind, ColliderPacket, DabLayerPacket, ObjectId, PhysicsPacket, QualityPreset,
-            RenderLayerMask, RenderObjectPacket, ShadowCameraConfig, ShadowConfig, SurfaceField,
-            SurfaceRaster, SurfaceRenderPacket, VisibilityRange, WorldLayout, WorldObject,
-            WorldObjectKind, WorldRenderPacket, WorldTier,
+            RenderLayerMask, RenderObjectPacket, ShadowCameraConfig, ShadowConfig,
+            ShadowProxyInstance, SurfaceField, SurfaceRaster, SurfaceRenderPacket, VisibilityRange,
+            WorldGeometryPacket, WorldLayout, WorldObject, WorldObjectKind, WorldRenderPacket,
+            WorldTier,
         },
         paint::{Dab, DabLayerKind},
         runtime::{RepresentationLodPolicy, RingGridSpec, WorldRuntime},
@@ -144,6 +145,8 @@ struct Wood {
     tree_dab_ranges: Vec<tree_dabs::TreeDabRange>,
     /// Leaves for the foliage layer, ahead of the ground foliage.
     leaf_dabs: Vec<Dab>,
+    /// Broad crown proxies drawn only into the world shadow map.
+    shadow_proxies: Vec<ShadowProxyInstance>,
     colliders: Vec<ColliderPacket>,
 }
 
@@ -215,8 +218,7 @@ impl WorldSource for AutumnWorldBuilder {
             objects,
             RepresentationLodPolicy::from_haze(surface_raster.config().haze),
             SurfaceRenderPacket::from_surface(&surface_raster),
-            tree_vertices,
-            tree_geometry_ranges,
+            WorldGeometryPacket::new(tree_vertices, tree_geometry_ranges, wood.shadow_proxies),
             wood.tree_dab_ranges,
             dab_layers,
         );
@@ -293,6 +295,7 @@ fn legacy_wood(surface: &SurfaceRaster, definition: WorldDefinition) -> Wood {
         tree_dabs,
         tree_dab_ranges,
         leaf_dabs: Vec::new(),
+        shadow_proxies: Vec::new(),
         colliders,
     }
 }
@@ -303,6 +306,13 @@ fn reference_wood(surface: &SurfaceRaster, config: WorldConfig, sun: Vec3) -> Wo
     let ground = |x: f64, z: f64| surface.clamped_height_at(x, z);
     let planted = forest::thin(forest::plant(config, ground), config.forest_density);
     let grown = forest_grow::grow(config, &planted, ground);
+    // `src/world/forest.js` adds detail-1 icospheres at 0.36× lobe radius to
+    // its static shade scene; the renderer supplies the shared sphere mesh.
+    let shadow_proxies = grown
+        .shadow_lobes
+        .iter()
+        .map(shadow_proxy_from_lobe)
+        .collect();
     let ids: Vec<ObjectId> = (0..planted.len())
         .map(|index| ObjectId(index as u32))
         .collect();
@@ -356,7 +366,16 @@ fn reference_wood(surface: &SurfaceRaster, config: WorldConfig, sun: Vec3) -> Wo
         tree_dabs: dabs.bark,
         tree_dab_ranges: dabs.bark_ranges,
         leaf_dabs: dabs.leaves,
+        shadow_proxies,
         colliders,
+    }
+}
+
+fn shadow_proxy_from_lobe(lobe: &forest_grow::ShadowLobe) -> ShadowProxyInstance {
+    let radius = (lobe.radius * 0.36) as f32;
+    ShadowProxyInstance {
+        center: lobe.center.as_vec3(),
+        radii: Vec3::new(radius, radius * 0.8, radius),
     }
 }
 
@@ -405,11 +424,28 @@ pub(crate) fn reference_raster() -> &'static SurfaceRaster {
 mod tests {
     use super::{
         AutumnWorldBuilder, COLLIDER_WAY_DISTANCE, DabLayerKind, WorldSource, WorldTier,
-        forest_grow, sky_dabs, tree,
+        forest_grow, shadow_proxy_from_lobe, sky_dabs, tree,
     };
     use crate::engine::contracts::{ColliderKind, QualityPreset};
     use crate::engine::world::WorldDefinition;
-    use glam::{Vec2, Vec3};
+    use glam::{DVec3, Vec2, Vec3};
+
+    #[test]
+    fn shadow_proxies_match_the_reference_lobe_scale() {
+        let proxy = shadow_proxy_from_lobe(&forest_grow::ShadowLobe {
+            center: DVec3::new(1.0, 2.0, 3.0),
+            radius: 10.0,
+        });
+
+        assert_eq!(proxy.center, Vec3::new(1.0, 2.0, 3.0));
+        assert!(
+            (proxy.radii - Vec3::new(3.6, 2.88, 3.6))
+                .abs()
+                .max_element()
+                < 1e-6,
+            "reference lobe radii must be scaled by 0.36, with vertical squash 0.8"
+        );
+    }
 
     #[test]
     fn the_autumn_sun_is_the_reference_low_sun_as_a_unit_vector() {
@@ -539,6 +575,13 @@ mod tests {
         }
 
         let render = output.render_packet;
+        assert!(
+            !render.shadow_proxies().is_empty(),
+            "reference crown lobes must reach the world shadow packet"
+        );
+        assert!(render.shadow_proxies().iter().all(|proxy| {
+            proxy.center.is_finite() && proxy.radii.is_finite() && proxy.radii.min_element() > 0.0
+        }));
         assert_eq!(
             render.tree_dab_ranges().len(),
             output.layout.objects().len()

@@ -49,8 +49,8 @@ this repository, not the reference project's browser source.
 - `src/engine/paint/` — brush atlas, dab data, dynamic dab effects, and shared
   render frame;
 - `src/engine/render/` — sample-count-aware scene targets, the WGSL depth
-  resolver, terrain mesh, and terrain, world, dab, sky, shadow, figure, and
-  finish GPU adapters.
+  resolver, terrain mesh, and terrain, world, crown-shadow proxy, dab, sky,
+  shadow, figure, and finish GPU adapters.
 
 ## Autumn world content
 
@@ -74,6 +74,6 @@ Stage 2.5 module migration.
 
 ## Shaders
 
-`shaders/` contains the WGSL passes for dabs, terrain, grid, sky, shadows, the
-painted wanderer (`figure.wgsl`), scene-depth resolve, and finish. Shader source
-is included at compile time from renderer modules.
+`shaders/` contains the WGSL passes for dabs, terrain, grid, sky, shadows,
+crown-shadow proxies, the painted wanderer (`figure.wgsl`), scene-depth resolve,
+and finish. Shader source is included at compile time from renderer modules.

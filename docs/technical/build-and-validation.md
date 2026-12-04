@@ -44,6 +44,12 @@ struct sizes; and naga validation of `shaders/figure.wgsl` and `shaders/dab.wgsl
 (including its procedural floor-ring entry points). The body tests need the
 hydrated GLB files and fail without them.
 
+The M5 forest regression tests also check that every grown crown cluster has
+one finite shadow lobe, that lobe-to-proxy scaling matches the reference, and
+that proxies reach the world render packet. The Naga shader test validates
+`shaders/shadow_proxy.wgsl` alongside the foliage backlight path in
+`shaders/dab.wgsl`.
+
 ## Autumn reference golden values
 
 Some Autumn tests compare the port with values dumped from the reference project
@@ -101,11 +107,14 @@ deterministic runtime fields with the Stage 2 checkpoints in `docs/media/`.
 For MSAA, check Low starts at 1×, Balanced/High at 4×, changing presets restores
 their defaults, and the selected-mode diagnostic reports requested and active
 counts (including any fallback reason). Resize and capture in both 1× and 4×.
+For the M5 forest pass, enable shadows with `L`, orbit between the sun-facing
+and shaded sides of the foliage, and confirm crown-lobe shade reaches world
+dabs; figure triangles are not expected to receive that shade yet.
 
 For the painted wanderer, compare the body, hat, cloak and pins with the
 reference views `start`, `close` and `back`, and check the cloak while running.
 Known gaps are listed in [character paint](character-paint.md#deviations-from-the-reference),
-including the disagreement between his shading and his cast shadow.
+including that figure color does not sample the world or figure shadow map.
 
 ## One-shot capture and the Stage 3 baseline
 

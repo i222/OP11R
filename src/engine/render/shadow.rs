@@ -13,6 +13,21 @@ const RECEIVER_SETTINGS_OFFSET: u64 = 128;
 const RECEIVER_FIGURE_MATRIX_OFFSET: u64 = 64;
 const DEPTH_BYTES_PER_PIXEL: u64 = 4;
 
+#[derive(Default)]
+struct WorldShadowCache {
+    rendered: bool,
+}
+
+impl WorldShadowCache {
+    fn should_render(&self, enabled: bool) -> bool {
+        enabled && !self.rendered
+    }
+
+    fn mark_rendered(&mut self) {
+        self.rendered = true;
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct ShadowCameraUniform {
@@ -43,6 +58,7 @@ pub struct ShadowRenderer {
     shadow_config: ShadowConfig,
     sun_direction: Vec3,
     figure_focus: Vec3,
+    world_shadow_cache: WorldShadowCache,
     enabled: bool,
 }
 
@@ -224,6 +240,7 @@ impl ShadowRenderer {
             shadow_config,
             sun_direction,
             figure_focus,
+            world_shadow_cache: WorldShadowCache::default(),
             enabled: true,
         }
     }
@@ -315,6 +332,16 @@ impl ShadowRenderer {
     pub fn is_enabled(&self) -> bool {
         self.enabled
     }
+
+    /// The world geometry and crown proxies are static for the lifetime of a
+    /// built world; only the figure shadow target needs a per-frame redraw.
+    pub fn world_shadow_needs_render(&self) -> bool {
+        self.world_shadow_cache.should_render(self.enabled)
+    }
+
+    pub fn mark_world_shadow_rendered(&mut self) {
+        self.world_shadow_cache.mark_rendered();
+    }
 }
 
 fn world_light_view_projection(sun_direction: Vec3, config: ShadowConfig) -> Mat4 {
@@ -350,7 +377,7 @@ fn light_view_projection(sun_direction: Vec3, focus: Vec3, camera: ShadowCameraC
 #[cfg(test)]
 mod tests {
     use super::{
-        ShadowCameraUniform, ShadowReceiverUniform, figure_light_view_projection,
+        ShadowCameraUniform, ShadowReceiverUniform, WorldShadowCache, figure_light_view_projection,
         world_light_view_projection,
     };
     use crate::engine::contracts::{ShadowCameraConfig, ShadowConfig};
@@ -411,5 +438,17 @@ mod tests {
     fn receiver_uniform_matches_the_shader_layout() {
         assert_eq!(std::mem::size_of::<ShadowCameraUniform>(), 64);
         assert_eq!(std::mem::size_of::<ShadowReceiverUniform>(), 160);
+    }
+
+    #[test]
+    fn static_world_shadow_map_is_rendered_once_and_remains_cached_when_toggled() {
+        let mut cache = WorldShadowCache::default();
+        assert!(!cache.should_render(false));
+        assert!(cache.should_render(true));
+
+        cache.mark_rendered();
+        assert!(!cache.should_render(true));
+        assert!(!cache.should_render(false));
+        assert!(!cache.should_render(true));
     }
 }

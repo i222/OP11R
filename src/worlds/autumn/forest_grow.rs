@@ -52,6 +52,13 @@ pub(crate) struct LeafMark {
     pub(crate) core: bool,
 }
 
+/// One reference crown lobe used as a broad static shadow caster.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ShadowLobe {
+    pub(crate) center: DVec3,
+    pub(crate) radius: f64,
+}
+
 /// Dab counts of one tree, or of the understorey.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct DabCounts {
@@ -69,6 +76,8 @@ pub(crate) struct GrownForest {
     pub(crate) bark_ranges: Vec<Range<usize>>,
     /// Every leaf dab: each tree's leaves in order, then the understorey leaves.
     pub(crate) leaves: Vec<LeafMark>,
+    /// Crown lobes used by the reference's static shade scene.
+    pub(crate) shadow_lobes: Vec<ShadowLobe>,
     /// Each planted tree's own counts. The build takes ranges from `bark_ranges`; the counts
     /// are what the reference dump checks, so they are kept for the tests.
     #[cfg_attr(not(test), allow(dead_code))]
@@ -84,6 +93,7 @@ pub(crate) struct GrownForest {
 struct Marks {
     bark: Vec<BarkMark>,
     leaves: Vec<LeafMark>,
+    shadow_lobes: Vec<ShadowLobe>,
 }
 
 /// Grows every planted tree, then the understorey, in the reference's order.
@@ -121,6 +131,7 @@ pub(crate) fn grow(
         bark: marks.bark,
         bark_ranges,
         leaves: marks.leaves,
+        shadow_lobes: marks.shadow_lobes,
         tree_counts,
         understorey_plants,
         understorey,
@@ -311,6 +322,13 @@ fn grow_tree(rand: &mut ReferenceRng, marks: &mut Marks, tree: &PlantedTree) -> 
             ]);
         }
     }
+
+    marks
+        .shadow_lobes
+        .extend(lobes.iter().map(|lobe| ShadowLobe {
+            center: DVec3::new(lobe[0], lobe[1], lobe[2]),
+            radius: lobe[3],
+        }));
 
     // --- leaves: every lobe is a cloud of touches, with a dark core laid first ---
     let per_lobe = if full {
@@ -574,6 +592,41 @@ mod tests {
                 tail + offset
             );
         }
+    }
+
+    #[test]
+    fn shadow_lobes_keep_one_proxy_for_each_reference_crown_cluster() {
+        let (trees, grown) = grown_wood();
+        let expected_lobes = trees
+            .iter()
+            .zip(&grown.tree_counts)
+            .map(|(tree, counts)| {
+                let leaves_per_lobe = match (tree.tier, tree.hero) {
+                    (WorldTier::Near, true) => 152,
+                    (WorldTier::Near, false) => 56,
+                    (WorldTier::Middle, _) => 22,
+                    (WorldTier::Far, _) => 13,
+                };
+                assert_eq!(
+                    counts.leaves % leaves_per_lobe,
+                    0,
+                    "tree at ({}, {}) must keep complete reference crown clusters",
+                    tree.x,
+                    tree.z
+                );
+                counts.leaves / leaves_per_lobe
+            })
+            .sum::<usize>();
+
+        assert_eq!(grown.shadow_lobes.len(), expected_lobes);
+        assert!(grown.shadow_lobes.iter().all(|lobe| {
+            lobe.center
+                .to_array()
+                .iter()
+                .all(|coordinate| coordinate.is_finite())
+                && lobe.radius.is_finite()
+                && lobe.radius > 0.0
+        }));
     }
 
     #[test]

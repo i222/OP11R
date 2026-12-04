@@ -3,8 +3,8 @@
 //! Bark, limb strokes and understorey stems go to the tree layer, with one
 //! range per tree; leaves go to the foliage layer. Colours follow the
 //! reference's three-tone painter (`paint3`) and its broken colour (`jitter`),
-//! lit by the reference's low sun. The reference's cast shadows and its
-//! view-dependent light are not ported: the renderer's own mist applies.
+//! lit by the reference's low sun. Foliage carries a fully backlit palette
+//! endpoint for the renderer to blend toward as the view turns toward the sun.
 
 use glam::{Vec2, Vec3};
 
@@ -187,29 +187,35 @@ fn leaf_dab(mark: &LeafMark, sun: Vec3) -> Dab {
     let r = hash4(mark.seed, SALT_LEAF);
     let q = hash4(mark.seed + 271.3, SALT_LEAF);
 
-    let colour = if mark.core {
+    let (colour, secondary) = if mark.core {
         // the dark of the inside of a lobe, laid first
-        (LEAF_SHADE[family] * 0.6).lerp(Vec3::new(0.12, 0.1, 0.17), 0.3)
+        let core = (LEAF_SHADE[family] * 0.6).lerp(Vec3::new(0.12, 0.1, 0.17), 0.3);
+        let colour = jitter(core, Vec3::new(r[1], r[2], r[3]), 0.3);
+        let secondary = jitter(colour * 1.16, Vec3::new(q[2], q[0], q[1]), 0.7);
+        (colour, secondary)
     } else {
-        // the light comes through the leaves facing the sun; the view-dependent backlight is not
-        // available to the CPU, so it is left out
-        let mut light = (0.55 + 0.45 * normal.dot(sun)).clamp(0.0, 1.0);
-        light *= 0.6 + 0.4 * band(-0.7, 0.1, normal.y);
-        let painted = paint3(
-            LEAF_LIGHT[family],
-            LEAF_MIDDLE[family],
-            LEAF_SHADE[family],
-            light,
-            r[0],
-        );
-        painted.lerp(
-            Vec3::new(0.2, 0.16, 0.25),
-            (1.0 - band(0.1, 0.4, light)) * 0.14,
+        let direct = (0.55 + 0.45 * normal.dot(sun)).clamp(0.0, 1.0);
+        let vertical = 0.6 + 0.4 * band(-0.7, 0.1, normal.y);
+        let backlit = (direct + 0.6).clamp(0.0, 1.0);
+        let paint_leaf = |light: f32| {
+            let light = light * vertical;
+            paint3(
+                LEAF_LIGHT[family],
+                LEAF_MIDDLE[family],
+                LEAF_SHADE[family],
+                light,
+                r[0],
+            )
+            .lerp(
+                Vec3::new(0.2, 0.16, 0.25),
+                (1.0 - band(0.1, 0.4, light)) * 0.14,
+            )
+        };
+        (
+            jitter(paint_leaf(direct), Vec3::new(r[1], r[2], r[3]), 0.55),
+            jitter(paint_leaf(backlit), Vec3::new(r[1], r[2], r[3]), 0.55),
         )
     };
-    let amount = if mark.core { 0.3 } else { 0.55 };
-    let colour = jitter(colour, Vec3::new(r[1], r[2], r[3]), amount);
-    let secondary = jitter(colour * 1.16, Vec3::new(q[2], q[0], q[1]), 0.7);
 
     let size = mark.size as f32;
     let ratio = if mark.core { 1.2 } else { 1.5 + 0.5 * q[2] };
@@ -315,15 +321,16 @@ fn keeps(index: usize, salt: u64, density: f32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::generate;
+    use super::{generate, leaf_dab};
     use crate::{
         engine::{contracts::ObjectId, paint::DabLodProfile},
         worlds::autumn::{
             AutumnWorldBuilder,
-            forest_grow::reference_wood,
+            forest_grow::{LeafMark, reference_wood},
             golden::{BARK_TOTAL, LEAF_TOTAL},
         },
     };
+    use glam::DVec3;
 
     #[test]
     fn full_density_keeps_the_reference_dab_counts_and_ranges() {
@@ -373,6 +380,26 @@ mod tests {
             dabs.leaves
                 .iter()
                 .all(|dab| dab.normal.is_finite() && dab.size.min_element() > 0.0)
+        );
+    }
+
+    #[test]
+    fn foliage_dabs_store_the_reference_full_backlight_endpoint() {
+        let sun = AutumnWorldBuilder::sun();
+        let mark = LeafMark {
+            position: DVec3::new(0.0, 5.0, 0.0),
+            normal: -sun.as_dvec3(),
+            seed: 0.123,
+            size: 1.0,
+            family: 0,
+            core: false,
+        };
+
+        let dab = leaf_dab(&mark, sun);
+        assert_eq!(dab.semantics.lod_profile, DabLodProfile::Foliage);
+        assert!(
+            dab.secondary_color.length_squared() > dab.color.length_squared(),
+            "the backlit endpoint should brighten this leaf facing away from the reference sun"
         );
     }
 }
