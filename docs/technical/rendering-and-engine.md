@@ -89,6 +89,13 @@ legacy CPU ring representatives remain available for diagnostics/tests but are
 not submitted to the renderer. Finite floor dabs use the `FloorStatic` profile
 near the camera. Haze is a configurable parameter set, so a future night
 configuration can pass `HazeSettings::NONE` without a renderer branch.
+D5 keeps the accepted default density at `0.0075`; `StartupConfig::reference_haze`
+exposes the reference density `0.0105` in the startup dialog (not as a CLI
+option), and choosing a quality preset resets it. `WorldDefinition` receives
+the selected density before world generation, and startup/runtime diagnostics
+report it. The `WorldRenderFrame::mist_between` regression checks the shared
+distance formula at 100 m and 300 m: default opacity `0.3625`/`0.8946`, reference
+opacity `0.4675`/`0.9572`.
 
 ## Shadows and resize
 

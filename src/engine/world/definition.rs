@@ -1,7 +1,10 @@
 use glam::{Vec2, Vec3};
 
 use crate::{
-    engine::contracts::quality::{QualityPreset, QualitySettings},
+    engine::contracts::{
+        HazeSettings,
+        quality::{QualityPreset, QualitySettings},
+    },
     engine::world::config::{AUTUMN_WORLD_CONFIG, WORLD_CONFIG, WorldConfig},
     engine::world::seed::{GenerationContext, SeedDomain, WorldSeed},
 };
@@ -103,6 +106,12 @@ impl WorldDefinition {
         self
     }
 
+    /// Overrides this world's haze density without changing its other haze settings.
+    pub fn with_haze_density(mut self, density: f32) -> Self {
+        self.config.haze.density = density.max(0.0);
+        self
+    }
+
     pub const fn bounds(self) -> WorldBounds {
         WorldBounds::from_config(self.config)
     }
@@ -171,7 +180,7 @@ mod tests {
     use glam::Vec2;
 
     use super::{SceneId, WorldDefinition};
-    use crate::engine::contracts::quality::QualityPreset;
+    use crate::engine::contracts::{HazeSettings, quality::QualityPreset};
 
     #[test]
     fn stage1_definition_preserves_current_spawn_and_bounds() {
@@ -219,5 +228,25 @@ mod tests {
         assert!(low.config.surface_resolution < high.config.surface_resolution);
         assert!(low.config.dab_density < high.config.dab_density);
         assert!(low.config.forest_density < high.config.forest_density);
+    }
+
+    #[test]
+    fn haze_density_override_preserves_the_world_haze_profile() {
+        let definition = WorldDefinition::autumn_stage2();
+        let reference = definition.with_haze_density(HazeSettings::REFERENCE_DENSITY);
+
+        assert_eq!(
+            definition.config.haze.density,
+            HazeSettings::DEFAULT_DENSITY
+        );
+        assert_eq!(
+            reference.config.haze.density,
+            HazeSettings::REFERENCE_DENSITY
+        );
+        assert_eq!(reference.config.haze.color, definition.config.haze.color);
+        assert_eq!(
+            reference.config.haze.start_distance,
+            definition.config.haze.start_distance
+        );
     }
 }

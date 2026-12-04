@@ -103,7 +103,9 @@ crown lobes отбрасывают тени через отдельные элл
 зрения на расстоянии до 85 м; включены в Balanced/High, выключены в Low и
 отображаются при включённом finish (`4` после Backquote). Остаются parity
 персонажа и дымки, визуальная оценка краёв и полный замер производительности
-(последний относится к M7).
+(последний относится к M7). По решению D5 плотность дымки по умолчанию —
+`0.0075`; в стартовом диалоге можно выбрать reference-значение `0.0105`.
+Любой quality preset возвращает плотность к `0.0075`.
 
 Подробный план: [Stage 3 Autumn parity plan](docs/plans/stage-3-autumn-parity-plan.md).
 
@@ -182,8 +184,8 @@ cargo run --release -- --clear warm
 Если performance-параметры не указаны, приложение открывает графический
 диалог выбора до построения мира. В нём можно выбрать мир, разрешение, готовый
 quality preset или раскрыть индивидуальные параметры: плотность мазков и
-леса, terrain cells, content extent, leaves, particles, shadows, MSAA, FPS и
-frame latency. Low по умолчанию включает 1× MSAA, Balanced и High — 4×.
+леса и дымки, terrain cells, content extent, leaves, particles, shadows, MSAA,
+FPS и frame latency. Low по умолчанию включает 1× MSAA, Balanced и High — 4×.
 `--setup` принудительно открывает диалог, а `--no-setup` принимает безопасные
 значения по умолчанию.
 

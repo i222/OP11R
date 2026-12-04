@@ -125,7 +125,8 @@ impl State {
                 WorldChoice::AutumnTest => (
                     worlds::autumn::AutumnWorldBuilder::definition()
                         .with_quality(startup.quality)
-                        .with_quality_settings(quality),
+                        .with_quality_settings(quality)
+                        .with_haze_density(startup.haze_density()),
                     worlds::autumn::AutumnWorldBuilder::sun(),
                     worlds::autumn::AutumnWorldBuilder::shadow_config(startup.quality),
                     worlds::autumn::AutumnWorldBuilder::carpet_ring_spec(),

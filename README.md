@@ -101,7 +101,9 @@ dabs receive the figure-map glaze. Remaining figure/mist parity, user review of 
 behavior, and full performance measurement are still open (the latter is M7).
 Sun shafts use 22 view-ray samples over up to 85 m; they are
 enabled on Balanced/High, disabled on Low, and visible in finish mode (`4` after
-Backquote).
+Backquote). Haze keeps the thinner `0.0075` density by default; the startup
+dialog can select the reference `0.0105` density, and choosing a quality preset
+resets that option.
 
 Detailed plan: [Stage 3 Autumn parity plan](docs/plans/stage-3-autumn-parity-plan.md).
 
@@ -179,8 +181,9 @@ Run the command from the repository root. `--clear` accepts `warm`, `cool`, and
 When no performance parameters are provided, the application opens a graphical
 startup dialog before building the world. It supports world and resolution
 selection, a quality preset, and individual controls for terrain cells,
-content extent, dab/forest density, leaves, particles, shadows, MSAA, FPS, and
-frame latency. Low defaults to 1× MSAA; Balanced and High default to 4×.
+content extent, dab/forest density, haze density, leaves, particles, shadows,
+MSAA, FPS, and frame latency. Low defaults to 1× MSAA; Balanced and High
+default to 4×.
 `--setup` forces the dialog; `--no-setup` accepts the safe defaults.
 
 On an older GPU, start with a bounded performance preset:

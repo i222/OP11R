@@ -219,18 +219,33 @@ mod tests {
     }
 
     #[test]
-    fn haze_reaches_reference_opacity_at_forest_distances() {
-        let frame = WorldRenderFrame::default();
+    fn haze_matches_reference_opacity_at_100_and_300m_for_both_density_choices() {
         let camera = Vec3::new(0.0, 2.0, 0.0);
+        let surface = SurfaceField::new().rasterize(17);
+        let world_frame = WorldFrame::default();
+        let default_definition = WorldDefinition::autumn_stage2();
+        let default_frame =
+            WorldRenderFrame::from_world(default_definition, world_frame, &surface, Vec3::Y);
+        let reference_definition =
+            default_definition.with_haze_density(HazeSettings::REFERENCE_DENSITY);
+        let reference_frame =
+            WorldRenderFrame::from_world(reference_definition, world_frame, &surface, Vec3::Y);
 
-        let nearby_haze = frame.mist_between(camera, Vec3::new(0.0, 0.0, 40.0));
-        let near_haze = frame.mist_between(camera, Vec3::new(0.0, 0.0, 100.0));
-        let far_haze = frame.mist_between(camera, Vec3::new(0.0, 0.0, 300.0));
+        assert_eq!(default_frame.haze[3], HazeSettings::DEFAULT_DENSITY);
+        assert_eq!(reference_frame.haze[3], HazeSettings::REFERENCE_DENSITY);
 
-        assert!(nearby_haze < 0.001);
-        assert!((0.25..0.50).contains(&near_haze));
-        assert!((0.75..0.93).contains(&far_haze));
-        assert!(far_haze > near_haze);
+        for (frame, expected) in [
+            (default_frame, [(100.0, 0.3624866), (300.0, 0.8946071)]),
+            (reference_frame, [(100.0, 0.4675424), (300.0, 0.9571515)]),
+        ] {
+            for (distance, expected_opacity) in expected {
+                let opacity = frame.mist_between(camera, Vec3::new(0.0, 0.0, distance));
+                assert!(
+                    (opacity - expected_opacity).abs() < 1e-6,
+                    "haze at {distance}m was {opacity}, expected {expected_opacity}"
+                );
+            }
+        }
     }
 
     #[test]

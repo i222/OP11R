@@ -1,6 +1,9 @@
 use std::env;
 
-use crate::engine::contracts::quality::{QualityPreset, QualitySettings};
+use crate::engine::contracts::{
+    HazeSettings,
+    quality::{QualityPreset, QualitySettings},
+};
 
 pub const INITIAL_WIDTH: u32 = 960;
 pub const INITIAL_HEIGHT: u32 = 640;
@@ -64,6 +67,7 @@ pub struct StartupConfig {
     pub quality: QualityPreset,
     pub quality_settings: QualitySettings,
     pub msaa_enabled: bool,
+    pub reference_haze: bool,
     pub show_dialog: bool,
     /// `--capture-after <seconds>`: take one capture (PNG and runtime report) then quit.
     pub capture_after: Option<f32>,
@@ -234,6 +238,7 @@ impl StartupConfig {
             quality,
             quality_settings: quality_settings.normalized(),
             msaa_enabled,
+            reference_haze: false,
             show_dialog: setup || (!no_setup && !explicit_selection && capture_after.is_none()),
             capture_after,
         }
@@ -247,6 +252,7 @@ impl StartupConfig {
     pub fn quality_label(self) -> &'static str {
         if self.quality_settings == self.quality.settings()
             && self.msaa_enabled == self.quality.msaa_enabled_by_default()
+            && !self.reference_haze
         {
             self.quality.label()
         } else {
@@ -254,9 +260,17 @@ impl StartupConfig {
         }
     }
 
+    pub const fn haze_density(self) -> f32 {
+        if self.reference_haze {
+            HazeSettings::REFERENCE_DENSITY
+        } else {
+            HazeSettings::DEFAULT_DENSITY
+        }
+    }
+
     pub fn summary(self) -> String {
         format!(
-            "world={} resolution={} quality={} ({}) msaa_requested={}x dab_density={:.2} floor_density={:.2} forest_density={:.2} max_fps={} shadows={} sun_shafts={} clear={}",
+            "world={} resolution={} quality={} ({}) msaa_requested={}x dab_density={:.2} floor_density={:.2} forest_density={:.2} max_fps={} shadows={} sun_shafts={} haze_density={:.4} clear={}",
             self.world.label(),
             self.resolution.label(),
             self.quality_label(),
@@ -268,6 +282,7 @@ impl StartupConfig {
             self.quality_settings.max_fps,
             self.quality_settings.shadows,
             self.quality.sun_shafts_enabled_by_default(),
+            self.haze_density(),
             self.clear.name
         )
     }
@@ -316,5 +331,36 @@ impl ClearPreset {
             "dark" => Self::DARK,
             _ => Self::WARM,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ClearPreset, ResolutionPreset, StartupConfig, WorldChoice};
+    use crate::engine::contracts::{HazeSettings, quality::QualityPreset};
+
+    #[test]
+    fn startup_summary_reports_the_selected_haze_density() {
+        let default = StartupConfig {
+            clear: ClearPreset::WARM,
+            world: WorldChoice::AutumnTest,
+            resolution: ResolutionPreset::Compact,
+            quality: QualityPreset::Balanced,
+            quality_settings: QualityPreset::Balanced.settings(),
+            msaa_enabled: true,
+            reference_haze: false,
+            show_dialog: false,
+            capture_after: None,
+        };
+        let reference = StartupConfig {
+            reference_haze: true,
+            ..default
+        };
+
+        assert_eq!(default.haze_density(), HazeSettings::DEFAULT_DENSITY);
+        assert!(default.summary().contains("haze_density=0.0075"));
+        assert_eq!(reference.haze_density(), HazeSettings::REFERENCE_DENSITY);
+        assert_eq!(reference.quality_label(), "custom");
+        assert!(reference.summary().contains("haze_density=0.0105"));
     }
 }

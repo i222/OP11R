@@ -14,13 +14,18 @@ pub struct HazeSettings {
 }
 
 impl HazeSettings {
+    /// The accepted thinner haze density used by default (decision D5).
+    pub const DEFAULT_DENSITY: f32 = 0.0075;
+    /// Density from the reference Oil Paint scene, available as a startup option.
+    pub const REFERENCE_DENSITY: f32 = 0.0105;
+
     /// Stable reference profile used by the current painted-world adapter.
     pub const DEFAULT: Self = Self {
         enabled: true,
         color: [0.60, 0.60, 0.67],
         sun_color: [1.0, 0.89, 0.62],
         glow: 0.10,
-        density: 0.0075,
+        density: Self::DEFAULT_DENSITY,
         start_distance: 50.0,
     };
 

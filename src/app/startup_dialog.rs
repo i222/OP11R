@@ -26,6 +26,7 @@ struct StartupDraft {
     quality: QualityPreset,
     settings: QualitySettings,
     msaa_enabled: bool,
+    reference_haze: bool,
 }
 
 impl StartupDraft {
@@ -37,6 +38,7 @@ impl StartupDraft {
             quality: base.quality,
             settings: base.quality_settings,
             msaa_enabled: base.msaa_enabled,
+            reference_haze: base.reference_haze,
         }
     }
 
@@ -44,11 +46,13 @@ impl StartupDraft {
         self.quality = preset;
         self.settings = preset.settings();
         self.msaa_enabled = preset.msaa_enabled_by_default();
+        self.reference_haze = false;
     }
 
     fn quality_label(self) -> &'static str {
         if self.settings == self.quality.settings()
             && self.msaa_enabled == self.quality.msaa_enabled_by_default()
+            && !self.reference_haze
         {
             self.quality.label()
         } else {
@@ -64,6 +68,7 @@ impl StartupDraft {
             quality: self.quality,
             quality_settings: self.quality.settings(),
             msaa_enabled: self.msaa_enabled,
+            reference_haze: self.reference_haze,
             show_dialog: false,
             capture_after: None,
         };
@@ -242,7 +247,8 @@ impl StartupDialog {
                                             draft.quality == preset
                                                 && draft.settings == preset.settings()
                                                 && draft.msaa_enabled
-                                                    == preset.msaa_enabled_by_default(),
+                                                    == preset.msaa_enabled_by_default()
+                                                && !draft.reference_haze,
                                             preset.label(),
                                         )
                                         .clicked()
@@ -252,7 +258,7 @@ impl StartupDialog {
                                 }
                             });
                             ui.small(format!(
-                                "{} · raster {} · {} FPS · shadows {} · sun shafts {} · MSAA request {}x",
+                                "{} · raster {} · {} FPS · shadows {} · sun shafts {} · MSAA request {}x · haze {}",
                                 draft.quality_label(),
                                 draft.settings.surface_resolution,
                                 draft.settings.max_fps,
@@ -262,7 +268,12 @@ impl StartupDialog {
                                 } else {
                                     "off"
                                 },
-                                if draft.msaa_enabled { 4 } else { 1 }
+                                if draft.msaa_enabled { 4 } else { 1 },
+                                if draft.reference_haze {
+                                    "0.0105 reference"
+                                } else {
+                                    "0.0075 default"
+                                }
                             ));
 
                             ui.collapsing("Individual performance parameters", |ui| {
@@ -322,8 +333,12 @@ impl StartupDialog {
                                 );
                                 ui.checkbox(&mut draft.settings.shadows, "static shadows");
                                 ui.checkbox(&mut draft.msaa_enabled, "4× MSAA");
+                                ui.checkbox(
+                                    &mut draft.reference_haze,
+                                    "reference haze density (0.0105)",
+                                );
                                 ui.small(
-                                    "Low defaults to 1×, Balanced/High to 4×; choosing a preset restores its default.",
+                                    "Haze defaults to 0.0075. Choosing a quality preset resets this option. Low defaults to 1× MSAA; Balanced/High default to 4×.",
                                 );
                             });
                         });
@@ -331,11 +346,16 @@ impl StartupDialog {
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
                         ui.label(format!(
-                            "Selected: {} · {} · {} · MSAA request {}x",
+                            "Selected: {} · {} · {} · MSAA request {}x · haze {}",
                             draft.world.label(),
                             draft.resolution.label(),
                             draft.quality_label(),
-                            if draft.msaa_enabled { 4 } else { 1 }
+                            if draft.msaa_enabled { 4 } else { 1 },
+                            if draft.reference_haze {
+                                "0.0105 reference"
+                            } else {
+                                "0.0075 default"
+                            }
                         ));
                         if ui
                             .button(
@@ -451,6 +471,7 @@ mod tests {
             quality,
             quality_settings: quality.settings(),
             msaa_enabled: quality.msaa_enabled_by_default(),
+            reference_haze: false,
             show_dialog: true,
             capture_after: None,
         }
@@ -485,5 +506,26 @@ mod tests {
         let config = draft.config();
         assert!(!config.msaa_enabled);
         assert_eq!(config.quality_label(), "custom");
+    }
+
+    #[test]
+    fn reference_haze_is_custom_and_quality_presets_reset_it() {
+        let mut draft = StartupDraft::new(startup_config(QualityPreset::Balanced));
+        draft.reference_haze = true;
+
+        assert_eq!(draft.quality_label(), "custom");
+        assert!(draft.config().reference_haze);
+        assert_eq!(
+            draft.config().haze_density(),
+            crate::engine::contracts::HazeSettings::REFERENCE_DENSITY
+        );
+
+        draft.apply_preset(QualityPreset::High);
+        assert!(!draft.reference_haze);
+        assert_eq!(draft.quality_label(), "high");
+        assert_eq!(
+            draft.config().haze_density(),
+            crate::engine::contracts::HazeSettings::DEFAULT_DENSITY
+        );
     }
 }
