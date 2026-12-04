@@ -48,9 +48,10 @@ described in [character paint](character-paint.md).
 
 A `Dab` stores a world-space position, tangent direction, size, primary and
 secondary colors, seed, brush cell, normal, height, semantics, and dynamics.
-The brush atlas exposes RGB, height, coverage, and streak channels. The WGSL
-dab pass applies coverage, streak, height/impasto, wind/glaze parameters, and
-the shared aerial-perspective contract.
+`DabDynamics` also carries the stable foliage gust threshold. The brush atlas
+exposes RGB, height, coverage, and streak channels. The WGSL dab pass applies
+coverage, streak, height/impasto, wind/glaze parameters, and the shared
+aerial-perspective contract.
 
 The ordinary `Foliage` profile stores a fully backlit palette endpoint in
 `secondary_color`; `dab.wgsl` blends toward it by
@@ -69,12 +70,18 @@ object ID.
 
 ## Wind and dynamic leaves
 
-`engine/world/wind.rs` centralizes the reference `gustAt` field and CPU `air`
-formula (`0.4 + 3.2·gust²` m/s) at world positions and time. The M6 first slice
-uses it for cloak Verlet drag and falling-leaf drift/visibility; the shared
-direction also feeds `WorldRenderFrame`. GPU gust formulas for floor growth and
-other vegetation are still shader-local, so grass/bracken unification, tree
-gust pale-back, and the reference leaf/kick budgets remain follow-up work.
+`engine/world/wind.rs` centralizes the reference CPU `gustAt` field and `air`
+formula (`0.4 + 3.2·gust²` m/s) at world positions and time. The M6 slices use
+it for cloak Verlet drag and falling-leaf drift/visibility; the shared
+direction also feeds `WorldRenderFrame`. In WGSL, `world_gust_at` shares the
+reference two-band gust formula between floor growth and canopy leaves. Each
+ordinary canopy leaf carries a stable threshold: reference-generated leaves
+store `q.x`, while authored leaves use a deterministic per-dab hash. When the
+threshold is below `gust * 0.3`, the shader blends toward `(1.0, 0.92, 0.6)` by
+`0.4 * mix(0.5, 1.0, sunAt(P + N * 0.9))`. The world-shadow visibility supplies
+`sunAt`; a negative threshold disables the effect for non-leaves and core dabs.
+This gust pale-back is separate from the M5 view-dependent sun backlight; the
+reference leaf and kick budgets remain follow-up work.
 
 ## World and surface
 

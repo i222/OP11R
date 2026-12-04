@@ -112,7 +112,7 @@ impl DabSemantics {
 /// Static placement remains the default. The values are deliberately small
 /// data-only parameters so the renderer can animate foliage without
 /// regenerating world layout or moving CPU-owned static dabs.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DabDynamics {
     /// Strength of the shared world wind response.
     pub wind: f32,
@@ -122,6 +122,14 @@ pub struct DabDynamics {
     pub phase: f32,
     /// Scene-defined amplitude multiplier for procedural motion.
     pub amplitude: f32,
+    /// Reference hash threshold (`q.x`) for gust-driven foliage pale-back; negative disables it.
+    pub gust_pale_back_threshold: f32,
+}
+
+impl Default for DabDynamics {
+    fn default() -> Self {
+        Self::stationary()
+    }
 }
 
 impl DabDynamics {
@@ -131,6 +139,7 @@ impl DabDynamics {
             glaze: 0.0,
             phase: 0.0,
             amplitude: 0.0,
+            gust_pale_back_threshold: -1.0,
         }
     }
 
@@ -140,7 +149,13 @@ impl DabDynamics {
             glaze: 0.0,
             phase,
             amplitude,
+            gust_pale_back_threshold: -1.0,
         }
+    }
+
+    pub const fn with_gust_pale_back_threshold(mut self, threshold: f32) -> Self {
+        self.gust_pale_back_threshold = threshold;
+        self
     }
 
     pub const fn with_glaze(mut self, glaze: f32) -> Self {
@@ -176,6 +191,7 @@ pub struct DabGpu {
     pub effects: [f32; 4],
     pub screen_limits: [f32; 4],
     pub dynamic: [f32; 4],
+    pub gust_pale_back_threshold: f32,
 }
 
 impl DabGpu {
@@ -225,11 +241,12 @@ impl DabGpu {
                 dab.dynamics.phase,
                 dab.dynamics.amplitude,
             ],
+            gust_pale_back_threshold: dab.dynamics.gust_pale_back_threshold,
         }
     }
 
     pub fn layout<'a>() -> wgpu::VertexBufferLayout<'a> {
-        const ATTRIBUTES: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
+        const ATTRIBUTES: [wgpu::VertexAttribute; 10] = wgpu::vertex_attr_array![
             0 => Float32x4,
             1 => Float32x4,
             2 => Float32x4,
@@ -238,7 +255,8 @@ impl DabGpu {
             5 => Float32x4,
             6 => Float32x4,
             7 => Float32x4,
-            8 => Float32x4
+            8 => Float32x4,
+            9 => Float32
         ];
 
         wgpu::VertexBufferLayout {
@@ -516,6 +534,7 @@ mod tests {
         assert_eq!(gpu.effects, [0.0, 0.0, 0.0, 0.0]);
         assert_eq!(gpu.screen_limits, [1.5, 4_000.0, 1.5, 4_000.0]);
         assert_eq!(gpu.dynamic, [0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(gpu.gust_pale_back_threshold, -1.0);
     }
 
     #[test]
@@ -550,6 +569,22 @@ mod tests {
         assert_eq!(gpu.screen_limits, [4.0, 120.0, 8.0, 240.0]);
         assert_eq!(gpu.secondary_color[3], 1.0);
         assert_eq!(gpu.dynamic, [0.8, 1.0, 1.25, 0.6]);
+    }
+
+    #[test]
+    fn foliage_gust_pale_back_threshold_reaches_the_instance_buffer() {
+        let mut dab = test_dab();
+        dab.semantics = DabSemantics::camera_facing().with_lod_profile(DabLodProfile::Foliage);
+        dab.dynamics = DabDynamics::wind(0.9, 0.4, 1.0).with_gust_pale_back_threshold(0.37);
+
+        let gpu = DabGpu::from_dab(dab);
+        let layout = DabGpu::layout();
+
+        assert_eq!(gpu.effects[3], 1.0);
+        assert_eq!(gpu.gust_pale_back_threshold, 0.37);
+        assert_eq!(layout.array_stride, std::mem::size_of::<DabGpu>() as u64);
+        assert_eq!(layout.attributes[9].offset, 144);
+        assert_eq!(layout.attributes[9].format, wgpu::VertexFormat::Float32);
     }
 
     #[test]

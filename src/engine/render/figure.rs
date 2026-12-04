@@ -370,4 +370,26 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn dab_shader_keeps_gust_pale_back_separate_from_view_dependent_backlight() {
+        let shader = include_str!("../../../shaders/dab.wgsl");
+        for expected in [
+            "fn world_gust_at(xz: vec2<f32>) -> f32",
+            "time * 4.0, q.y * 0.45), 95.0",
+            "time * 6.5, q.y * 0.6) + vec2<f32>(8.51)",
+            "smoothstep(0.36, 0.74, broad) * 0.8 + (fine - 0.5) * 0.6",
+            "instance.gust_pale_back_threshold < gust * 0.3",
+            "position + normal * 0.9, 1.0",
+            "let pale_sun = shadow_visibility(input.gust_sun_position);",
+            "let pale_back_strength = input.gust_pale_back * 0.4 * mix(0.5, 1.0, pale_sun);",
+            "vec3<f32>(1.0, 0.92, 0.6), pale_back_strength",
+            "dab_color = mix(dab_color, secondary_color, through);",
+        ] {
+            assert!(
+                shader.contains(expected),
+                "dab shader no longer follows the reference gust/backlight contract: {expected}"
+            );
+        }
+    }
 }

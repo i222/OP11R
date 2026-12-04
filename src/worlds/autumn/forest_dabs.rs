@@ -231,7 +231,10 @@ fn leaf_dab(mark: &LeafMark, sun: Vec3) -> Dab {
             DabDynamics::wind(0.45, r[3], 0.8),
         )
     } else {
-        (DabLodProfile::Foliage, DabDynamics::wind(0.9, r[3], 1.0))
+        (
+            DabLodProfile::Foliage,
+            DabDynamics::wind(0.9, r[3], 1.0).with_gust_pale_back_threshold(q[0]),
+        )
     };
 
     Dab {
@@ -321,7 +324,7 @@ fn keeps(index: usize, salt: u64, density: f32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{generate, leaf_dab};
+    use super::{SALT_LEAF, generate, hash4, leaf_dab};
     use crate::{
         engine::{contracts::ObjectId, paint::DabLodProfile},
         worlds::autumn::{
@@ -397,9 +400,31 @@ mod tests {
 
         let dab = leaf_dab(&mark, sun);
         assert_eq!(dab.semantics.lod_profile, DabLodProfile::Foliage);
+        assert_eq!(
+            dab.dynamics.gust_pale_back_threshold,
+            hash4(mark.seed + 271.3, SALT_LEAF)[0]
+        );
         assert!(
             dab.secondary_color.length_squared() > dab.color.length_squared(),
             "the backlit endpoint should brighten this leaf facing away from the reference sun"
         );
+    }
+
+    #[test]
+    fn foliage_core_dabs_do_not_receive_gust_pale_back_thresholds() {
+        let sun = AutumnWorldBuilder::sun();
+        let mark = LeafMark {
+            position: DVec3::new(0.0, 5.0, 0.0),
+            normal: -sun.as_dvec3(),
+            seed: 0.123,
+            size: 1.0,
+            family: 0,
+            core: true,
+        };
+
+        let dab = leaf_dab(&mark, sun);
+
+        assert_eq!(dab.semantics.lod_profile, DabLodProfile::FoliageCore);
+        assert_eq!(dab.dynamics.gust_pale_back_threshold, -1.0);
     }
 }

@@ -49,6 +49,7 @@ struct InstanceInput {
     @location(6) effects: vec4<f32>,
     @location(7) screen_limits: vec4<f32>,
     @location(8) dynamic: vec4<f32>,
+    @location(9) gust_pale_back_threshold: f32,
 };
 
 struct VertexOutput {
@@ -62,6 +63,8 @@ struct VertexOutput {
     @location(6) glaze: f32,
     @location(7) brush_axis: vec4<f32>,
     @location(8) world_position: vec3<f32>,
+    @location(9) gust_pale_back: f32,
+    @location(10) gust_sun_position: vec4<f32>,
 };
 
 @group(1) @binding(0)
@@ -220,6 +223,7 @@ fn vs_main(
     let cell_y = floor(instance.color_cell.w / 4.0);
     let cell_x = instance.color_cell.w - cell_y * 4.0;
     let growth = clamp(instance.semantics.z, 0.0, 1.0);
+    let is_foliage = instance.effects.w > 0.5 && instance.effects.w < 1.5;
     var lod_alive = 1.0;
     var lod_size_scale = 1.0;
     // FoliageCore is the dark lobe inside a crown. Reference keeps this
@@ -395,6 +399,18 @@ fn vs_main(
         shadow_data.figure_light_view_projection * vec4<f32>(position, 1.0);
     output.glaze = instance.dynamic.y;
     output.world_position = position;
+    var gust_pale_back = 0.0;
+    var gust_sun_position = vec4<f32>(0.0);
+    if (is_foliage && instance.gust_pale_back_threshold >= 0.0) {
+        let gust = world_gust_at(instance.position_size.xz);
+        if (instance.gust_pale_back_threshold < gust * 0.3) {
+            gust_pale_back = 1.0;
+            gust_sun_position = shadow_data.world_light_view_projection
+                * vec4<f32>(position + normal * 0.9, 1.0);
+        }
+    }
+    output.gust_pale_back = gust_pale_back;
+    output.gust_sun_position = gust_sun_position;
     return output;
 }
 
@@ -522,6 +538,8 @@ fn ring_vs_main(
     output.figure_shadow_position =
         shadow_data.figure_light_view_projection * vec4<f32>(position, 1.0);
     output.glaze = 0.0;
+    output.gust_pale_back = 0.0;
+    output.gust_sun_position = vec4<f32>(0.0);
     output.world_position = position;
     return output;
 }
@@ -734,6 +752,8 @@ fn floor_hidden_vertex() -> VertexOutput {
     output.glaze = 0.0;
     output.brush_axis = vec4<f32>(0.0);
     output.world_position = vec3<f32>(0.0);
+    output.gust_pale_back = 0.0;
+    output.gust_sun_position = vec4<f32>(0.0);
     return output;
 }
 
@@ -895,6 +915,8 @@ fn floor_ring_vs_main(
         dot(direction, camera.camera_up.xyz),
     );
     output.world_position = world_position;
+    output.gust_pale_back = 0.0;
+    output.gust_sun_position = vec4<f32>(0.0);
     return output;
 }
 
@@ -910,7 +932,7 @@ fn floor_growth_paint3(
     return mix(colour, light, smoothstep(0.56, 0.7, x));
 }
 
-fn floor_growth_gust(xz: vec2<f32>) -> f32 {
+fn world_gust_at(xz: vec2<f32>) -> f32 {
     let wind = camera.world.time_dt_wind.zw;
     let q = vec2<f32>(dot(xz, wind), dot(xz, vec2<f32>(-wind.y, wind.x)));
     let time = camera.world.time_dt_wind.x;
@@ -1031,7 +1053,7 @@ fn floor_growth_vs_main(
     }
     colour = floor_jitter(colour, frond.zwx, 0.55);
 
-    let gust = floor_growth_gust(xz);
+    let gust = world_gust_at(xz);
     let time = camera.world.time_dt_wind.x;
     let wind = camera.world.time_dt_wind.zw;
     let sway = sin(time * (1.6 + frond.z) + frond.w * 40.0) * (0.04 + 0.1 * gust);
@@ -1127,6 +1149,8 @@ fn floor_growth_vs_main(
         dot(length_axis, camera.camera_up.xyz),
     );
     output.world_position = world_position;
+    output.gust_pale_back = 0.0;
+    output.gust_sun_position = vec4<f32>(0.0);
     return output;
 }
 
@@ -1165,6 +1189,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     paint *= 1.0 + rake * 0.90;
     paint += vec3<f32>(1.0, 0.97, 0.90) * pow(max(rake, 0.0), 2.0) * 0.32;
     let shadow = shadow_visibility(input.shadow_position);
+    let pale_sun = shadow_visibility(input.gust_sun_position);
+    let pale_back_strength = input.gust_pale_back * 0.4 * mix(0.5, 1.0, pale_sun);
+    paint = mix(paint, vec3<f32>(1.0, 0.92, 0.6), pale_back_strength);
     let shadow_amount = (1.0 - shadow) * (0.78 + brush.b * 0.22);
     let cool_shadow = paint * vec3<f32>(0.38, 0.48, 0.70);
     let shaded_paint = mix(paint, cool_shadow, shadow_amount);

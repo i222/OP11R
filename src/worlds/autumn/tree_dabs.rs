@@ -210,7 +210,8 @@ fn append_leaf_dabs(dabs: &mut Vec<Dab>, cluster: &LeafCluster, tier: WorldTier,
             normal,
             height: 0.028,
             semantics: leaf_semantics(DabLodProfile::Foliage),
-            dynamics: DabDynamics::wind(0.9, crown_hash(cluster.seed, index, 12), 1.0),
+            dynamics: DabDynamics::wind(0.9, crown_hash(cluster.seed, index, 12), 1.0)
+                .with_gust_pale_back_threshold(crown_hash(cluster.seed, index, 15)),
         });
     }
 
@@ -263,4 +264,40 @@ fn sample_path(branch: &BranchPath, t: f32) -> (Vec3, f32, Vec3) {
     let radius = branch.radii[index] + (branch.radii[next] - branch.radii[index]) * local;
     let tangent = (branch.points[next] - branch.points[index]).normalize();
     (center, radius, tangent)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{append_leaf_dabs, crown_hash};
+    use crate::{
+        engine::{contracts::layout::WorldTier, paint::DabLodProfile},
+        worlds::autumn::tree::LeafCluster,
+    };
+    use glam::Vec3;
+
+    #[test]
+    fn authored_canopy_dabs_store_stable_thresholds_and_disable_them_for_cores() {
+        let cluster = LeafCluster {
+            center: Vec3::new(1.0, 5.0, -2.0),
+            radius: Vec3::new(2.0, 3.0, 2.0),
+            palette_offset: 1,
+            seed: 37,
+            foliage_density: 1.0,
+        };
+        let mut dabs = Vec::new();
+
+        append_leaf_dabs(&mut dabs, &cluster, WorldTier::Near, 1.0);
+
+        assert_eq!(dabs.len(), 52);
+        for (index, dab) in dabs[..48].iter().enumerate() {
+            assert_eq!(dab.semantics.lod_profile, DabLodProfile::Foliage);
+            assert_eq!(
+                dab.dynamics.gust_pale_back_threshold,
+                crown_hash(cluster.seed, index, 15)
+            );
+        }
+        assert!(dabs[48..].iter().all(|dab| dab.semantics.lod_profile
+            == DabLodProfile::FoliageCore
+            && dab.dynamics.gust_pale_back_threshold < 0.0));
+    }
 }

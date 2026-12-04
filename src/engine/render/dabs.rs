@@ -121,12 +121,25 @@ impl DabRenderer {
             label: Some("stage-03-dab-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../../../shaders/dab.wgsl").into()),
         });
+        let floor_ring_renderer = FloorRingRenderer::new(
+            device,
+            queue,
+            format,
+            depth_format,
+            sample_count,
+            camera_bind_group_layout,
+            &brush_bind_group_layout,
+            shadow_bind_group_layout,
+            &shader,
+            floor_ring_config,
+        );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("stage-03-dab-pipeline-layout"),
             bind_group_layouts: &[
                 camera_bind_group_layout,
                 &brush_bind_group_layout,
                 shadow_bind_group_layout,
+                floor_ring_renderer.bind_group_layout(),
             ],
             push_constant_ranges: &[],
         });
@@ -169,18 +182,6 @@ impl DabRenderer {
             multiview: None,
             cache: None,
         });
-        let floor_ring_renderer = FloorRingRenderer::new(
-            device,
-            queue,
-            format,
-            depth_format,
-            sample_count,
-            camera_bind_group_layout,
-            &brush_bind_group_layout,
-            shadow_bind_group_layout,
-            &shader,
-            floor_ring_config,
-        );
 
         let gpu_instances = batch.gpu_instances();
         let instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -354,6 +355,7 @@ impl DabRenderer {
         render_pass.set_bind_group(1, &self.brush_bind_group, &[]);
         render_pass.set_bind_group(2, &self.shadow_bind_group, &[]);
         self.floor_ring_renderer.render(render_pass);
+        render_pass.set_bind_group(3, self.floor_ring_renderer.bind_group(), &[]);
 
         render_pass.set_pipeline(&self.pipeline);
         render_pass.set_vertex_buffer(0, self.instance_buffer.slice(..));

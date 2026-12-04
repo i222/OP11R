@@ -108,10 +108,14 @@ resets that option. Runtime diagnostics now split last-frame CPU-side elapsed
 time into update, UI, render/submit, capture, and full-frame values; GPU
 execution timing remains an M7 task.
 
-M6 has started: a shared CPU `WorldWind` provides reference `gustAt` and the
-`0.4 + 3.2·gust²` air field for cloak physics and falling-leaf motion/visibility.
-Unifying shader gusts for floor growth/grass/bracken with this CPU field, tree
-gust pale-back, and reference leaf/kick counts remain follow-up work.
+M6 uses CPU `WorldWind` for the reference `gustAt` and `0.4 + 3.2·gust²` air
+field in cloak physics and falling-leaf motion/visibility. In WGSL,
+`world_gust_at` shares the two-band reference gust between floor growth and
+canopy leaves. Stable per-leaf thresholds trigger the warm pale-back
+(`1.0, 0.92, 0.6`) during gusts; reference leaves use `q.x`, while authored
+canopy dabs use stable hashes. It complements rather than replaces M5's
+view-dependent sun backlight. Reference leaf and kick budgets remain follow-up
+work.
 
 Detailed plan: [Stage 3 Autumn parity plan](docs/plans/stage-3-autumn-parity-plan.md).
 
@@ -162,6 +166,11 @@ with the High preset.*
 
 *At the sun-facing angle, the view-dependent backlight brightens the foliage
 and front-facing paint.*
+
+![Stage 3 M6 gust-driven canopy pale-back](docs/media/screenshot-1796409243563.png)
+
+*Balanced 4× Metal capture: gusts add a warm pale-back to some canopy dabs;
+the effect is intermittent, with M5's view-dependent backlight still active.*
 
 ## Quick start
 

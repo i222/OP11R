@@ -87,6 +87,7 @@ fn palette_uniform(colors: [Vec3; 6]) -> [[f32; 4]; 6] {
 pub(crate) struct FloorRingRenderer {
     pipeline: wgpu::RenderPipeline,
     growth_pipeline: wgpu::RenderPipeline,
+    bind_group_layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     growth_bind_group: wgpu::BindGroup,
     index_buffer: wgpu::Buffer,
@@ -412,6 +413,7 @@ impl FloorRingRenderer {
         Self {
             pipeline,
             growth_pipeline,
+            bind_group_layout: floor_bind_group_layout,
             bind_group,
             growth_bind_group,
             index_buffer,
@@ -452,6 +454,14 @@ impl FloorRingRenderer {
 
     pub(crate) fn growth_instance_count(&self) -> u32 {
         self.growth_instance_count
+    }
+
+    pub(crate) fn bind_group_layout(&self) -> &wgpu::BindGroupLayout {
+        &self.bind_group_layout
+    }
+
+    pub(crate) fn bind_group(&self) -> &wgpu::BindGroup {
+        &self.bind_group
     }
 }
 
