@@ -327,6 +327,7 @@ impl State {
             DEPTH_FORMAT,
             sample_count,
             &camera_bind_group_layout,
+            shadow_renderer.receiver_bind_group_layout(),
             &crate::engine::character::figure::palette_uniform(world_sun),
         );
         let terrain_surface_data = TerrainSurfaceData::upload(

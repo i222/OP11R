@@ -219,7 +219,7 @@ impl Card {
             normal: self.eye,
             height: self.lift * half * (0.6 + 0.8 * random.y),
             semantics,
-            dynamics: DabDynamics::stationary(),
+            dynamics: DabDynamics::stationary().with_glaze(1.0),
         }
     }
 }
@@ -387,6 +387,12 @@ mod body_tests {
             out.dabs.len() > 500,
             "expected the hat, cloak and pins to lay several hundred dabs, got {}",
             out.dabs.len()
+        );
+        assert!(
+            out.dabs
+                .iter()
+                .all(|dab| (dab.dynamics.glaze - 1.0).abs() < f32::EPSILON),
+            "the wanderer's dabs must receive the figure shadow glaze"
         );
     }
 

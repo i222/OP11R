@@ -27,6 +27,7 @@ pub struct FigureRenderer {
 }
 
 impl FigureRenderer {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -34,6 +35,7 @@ impl FigureRenderer {
         depth_format: wgpu::TextureFormat,
         sample_count: u32,
         camera_bind_group_layout: &wgpu::BindGroupLayout,
+        shadow_bind_group_layout: &wgpu::BindGroupLayout,
         palettes: &FigurePaletteUniform,
     ) -> Self {
         let palette_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -109,7 +111,11 @@ impl FigureRenderer {
         });
         let color_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("stage-03-figure-pipeline-layout"),
-            bind_group_layouts: &[camera_bind_group_layout, &material_layout],
+            bind_group_layouts: &[
+                camera_bind_group_layout,
+                &material_layout,
+                shadow_bind_group_layout,
+            ],
             push_constant_ranges: &[],
         });
         let color_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -226,6 +232,7 @@ impl FigureRenderer {
         &'a self,
         render_pass: &mut wgpu::RenderPass<'a>,
         camera_bind_group: &'a wgpu::BindGroup,
+        shadow_bind_group: &'a wgpu::BindGroup,
     ) {
         if self.vertex_count == 0 {
             return;
@@ -233,6 +240,7 @@ impl FigureRenderer {
         render_pass.set_pipeline(&self.color_pipeline);
         render_pass.set_bind_group(0, camera_bind_group, &[]);
         render_pass.set_bind_group(1, &self.material_bind_group, &[]);
+        render_pass.set_bind_group(2, shadow_bind_group, &[]);
         render_pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
         render_pass.draw(0..self.vertex_count, 0..1);
     }
@@ -343,6 +351,23 @@ mod tests {
             Validator::new(ValidationFlags::all(), Capabilities::default())
                 .validate(&module)
                 .unwrap_or_else(|error| panic!("{name}: {error:?}"));
+        }
+    }
+
+    #[test]
+    fn figure_shader_uses_reference_sun_at_and_soft_self_shadow() {
+        let shader = include_str!("../../../shaders/figure.wgsl");
+        for expected in [
+            "return min(world_sun_at(world), figure_sun_at(world));",
+            "let lit = sun_at(input.world_position + normal * 0.08)",
+            "const FIGURE_SHADOW_BIAS: f32 = 0.004;",
+            "const FIGURE_SHADOW_FILTER_RADIUS: f32 = 0.013;",
+            "palettes.bounce.rgb * max(-normal.y, 0.0) * (1.0 - lit)",
+        ] {
+            assert!(
+                shader.contains(expected),
+                "figure shader no longer follows the reference term: {expected}"
+            );
         }
     }
 }

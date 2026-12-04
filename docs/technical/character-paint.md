@@ -107,7 +107,13 @@ The figure's triangles are written to a separate 256² depth map with a ±3.2 m
 orthographic camera that follows him. It uses the same world-owned sun direction
 as the 2048×1280 Low or 4096×2560 Balanced/High world map. Dab layers that opt
 into figure glaze sample this map using five taps at 1.5-texel spacing.
-The terrain samples the world map, not the figure map.
+The triangle shader evaluates the reference `sunAt` at `world + normal * 0.08`:
+it takes the minimum of the world-map visibility and the figure-map visibility.
+The figure map uses the reference five weighted taps (`0.28` center and `0.18`
+for each offset tap), with a `0.004` depth bias and `0.013` UV radius. The
+shadowed light level also controls the warm ground bounce and cool skylight.
+Character dabs opt into the figure-map glaze; terrain samples the world map,
+not the figure map.
 
 ## Validation
 
@@ -131,11 +137,10 @@ winding and normals; grain and edge quality on screen; the cloak in gusts.
 
 ## Deviations from the reference
 
-1. **No figure self-shadow or tree shade in figure color.** The triangles do not
-   sample either shadow map, and the reference's `sunAt` term for figure color
-   is not ported. Crown proxies cast into the world map, but only world dabs
-   sample that map; the separate figure map is used by dab layers that opt into
-   figure glaze.
+1. **World-map edge fallback differs.** The reference adds a noise-patched
+   fallback outside the world shadow projection. Figure triangles currently
+   treat those positions as fully sunlit; the character remains within the
+   current map bounds.
 2. **No lantern term.** The reference's `uLamp` is zero in the Autumn scene, so
    the term is not ported.
 3. **Minimum screen size ignored.** The reference gives camera-facing cards a

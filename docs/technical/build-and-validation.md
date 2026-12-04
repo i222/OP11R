@@ -114,7 +114,8 @@ their defaults, and the selected-mode diagnostic reports requested and active
 counts (including any fallback reason). Resize and capture in both 1× and 4×.
 For the M5 forest pass, enable shadows with `L`, orbit between the sun-facing
 and shaded sides of the foliage, and confirm crown-lobe shade reaches world
-dabs; figure triangles are not expected to receive that shade yet. Use `6` to
+dabs and the wanderer. The figure's triangles should darken under tree shade
+and show a soft self-shadow. Use `6` to
 inspect the world shadow-depth map: black is clear depth and grayscale marks
 casters. A populated map does not prove that the dab receiver samples the
 expected region.
@@ -126,8 +127,8 @@ A fixed close view around the hero oak, captured with `--shadows on` and
 `--shadows off`, shows cooler, darker world dabs under the canopy when shadows
 are enabled. This confirms the receiver path is active, but individual
 crown-lobe shadows are not yet cleanly separable from trunk and branch shadows;
-keep user visual acceptance open. Figure triangles remain outside the
-world-map receiver path.
+keep user visual acceptance open. Figure triangles now sample the world map
+and the five-tap figure map; compare them with shadows enabled and disabled.
 For sun shafts, toggle finish with `4`: `sun_shafts=false` is expected on Low
 and `true` on Balanced/High. The finish shader integrates 22 jittered samples
 along each view ray, up to 85 m, using exponential attenuation, both shadow
@@ -135,8 +136,8 @@ maps, and the shared noise sheet for streak modulation. Raw mode shows no shafts
 
 For the painted wanderer, compare the body, hat, cloak and pins with the
 reference views `start`, `close` and `back`, and check the cloak while running.
-Known gaps are listed in [character paint](character-paint.md#deviations-from-the-reference),
-including that figure color does not sample the world or figure shadow map.
+Known gaps are listed in [character paint](character-paint.md#deviations-from-the-reference);
+review the new tree shade and soft self-shadow on the figure by eye.
 
 ## One-shot capture and the Stage 3 baseline
 

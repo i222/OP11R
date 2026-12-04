@@ -168,9 +168,11 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
         state
             .world_renderer
             .render(&mut _render_pass, &state.camera_bind_group);
-        state
-            .figure_renderer
-            .render(&mut _render_pass, &state.camera_bind_group);
+        state.figure_renderer.render(
+            &mut _render_pass,
+            &state.camera_bind_group,
+            state.shadow_renderer.receiver_bind_group(),
+        );
         state
             .dab_renderer
             .render(&mut _render_pass, &state.camera_bind_group);

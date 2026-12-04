@@ -108,11 +108,13 @@ is deferred to M7.
 Autumn supplies one normalized sun direction through `AutumnWorldBuilder::sun()`.
 The app passes it to the sky, terrain and haze frame, figure paint, and both
 shadow cameras. Terrain and world dabs sample the world depth map; dab layers
-that request figure glaze sample the separate figure map. Figure triangles do
-not yet sample either map, so crown proxies currently shade world dabs but do
-not cast visible shade onto the wanderer. On resize, surface configuration,
-camera projection, scene targets, depth resources, screenshot size, and egui
-screen descriptors must be updated together.
+that request figure glaze sample the separate figure map. Painted figure
+triangles evaluate `sunAt` from both maps at a small normal offset; the figure
+map uses the reference's weighted five-tap filter, and the resulting light
+level also drives the warm ground bounce and cool skylight in shade. Character
+dabs opt into the figure-map glaze. On resize, surface configuration, camera
+projection, scene targets, depth resources, screenshot size, and egui screen
+descriptors must be updated together.
 
 Surface format is selected from adapter capabilities; capture code handles the
 actual format rather than assuming a fixed RGBA surface.
