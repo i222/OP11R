@@ -65,7 +65,11 @@ impl App {
                 return;
             }
         };
-        println!("Selected: {}", self.startup.summary());
+        println!(
+            "Selected: {} · MSAA {}",
+            self.startup.summary(),
+            state.msaa_status()
+        );
         window.set_title(&state.window_title());
         window.request_redraw();
         self.state = Some(state);

@@ -4,6 +4,7 @@ use crate::{
     engine::character::CharacterAdapter,
     engine::contracts::grid::GridVertex,
     engine::contracts::packets::{GeometryRange, RepresentationRenderPacket, WorldRenderPacket},
+    engine::render::scene_multisample_state,
 };
 use wgpu::util::DeviceExt;
 
@@ -23,6 +24,7 @@ impl WorldRenderer {
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
+        sample_count: u32,
         camera_bind_group_layout: &wgpu::BindGroupLayout,
         render_packet: &WorldRenderPacket,
         character: &CharacterAdapter,
@@ -47,6 +49,7 @@ impl WorldRenderer {
             device,
             format,
             depth_format,
+            sample_count,
             camera_bind_group_layout,
             &color_shader,
         );
@@ -169,6 +172,7 @@ fn create_color_pipeline(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
+    sample_count: u32,
     camera_bind_group_layout: &wgpu::BindGroupLayout,
     shader: &wgpu::ShaderModule,
 ) -> wgpu::RenderPipeline {
@@ -197,7 +201,7 @@ fn create_color_pipeline(
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
-        multisample: wgpu::MultisampleState::default(),
+        multisample: scene_multisample_state(sample_count),
         fragment: Some(wgpu::FragmentState {
             module: shader,
             entry_point: Some("fs_main"),

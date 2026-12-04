@@ -31,8 +31,9 @@ worlds::autumn::AutumnWorldBuilder
 2. `AutumnWorldBuilder` rasterizes the CPU surface, creates the generic object
    layout, and assembles render and physics packets while reporting build stages.
 3. `State::new` creates the platform-selected `wgpu` instance and adapter,
-   then the device, queue, surface, camera buffer, scene targets, and renderer
-   resources.
+   selects the supported scene sample count (1× or 4×), then creates the
+   device, queue, surface, camera buffer, scene targets, and renderer resources.
+   Unsupported requested 4× falls back to 1× with a diagnostic reason.
 4. `PhysicsState` consumes the terrain and collider packet; it remains the
    authority for player position, velocity, and grounded state.
 5. The character adapter probes GLB assets and selects a hydrated asset or a
@@ -83,7 +84,8 @@ native input
   → dynamic, ring, and character dab uploads; figure triangle upload
   → shared camera/world-frame upload
   → tree shadow pass → figure shadow pass (ring and wanderer triangles)
-  → sky/terrain/world/figure/dab scene pass
+  → sky/terrain/world/figure/dab scene pass (sample-count-aware)
+  → color resolve and WGSL minimum-of-four depth resolve when 4× is active
   → finish pass
   → egui UI pass
   → optional PNG readback and runtime report

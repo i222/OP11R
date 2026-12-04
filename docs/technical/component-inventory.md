@@ -7,11 +7,11 @@ this repository, not the reference project's browser source.
 
 - `src/main.rs` — startup parsing and `app::run` entrypoint;
 - `src/app/mod.rs` — `winit` lifecycle and event-loop scheduling;
-- `src/app/config.rs` — CLI/startup selection, clear, world, resolution, and quality settings;
+- `src/app/config.rs` — CLI/startup selection, clear, world, resolution, quality, and MSAA request;
 - `src/app/state.rs` — mutable GPU/runtime state and initialization;
 - `src/app/input.rs` — keyboard, mouse, and egui-aware input routing;
 - `src/app/update.rs` — physics, camera, world runtime, LOD, and uploads;
-- `src/app/render.rs` — shadow, scene, finish, UI, capture, and presentation;
+- `src/app/render.rs` — shadow, scene, optional depth resolve, finish, UI, capture, and presentation;
 - `src/app/ui.rs` — egui diagnostics and controls panels;
 - `src/app/diagnostics.rs` — runtime text and clipboard export.
 - `src/app/capture.rs`, `controls.rs`, `debug_icons.rs`, `project.rs`,
@@ -48,8 +48,9 @@ this repository, not the reference project's browser source.
   locomotion rules, trunk colliders, and camera obstruction;
 - `src/engine/paint/` — brush atlas, dab data, dynamic dab effects, and shared
   render frame;
-- `src/engine/render/` — terrain mesh/targets and terrain, world, dab, sky,
-  shadow, figure, and finish GPU adapters.
+- `src/engine/render/` — sample-count-aware scene targets, the WGSL depth
+  resolver, terrain mesh, and terrain, world, dab, sky, shadow, figure, and
+  finish GPU adapters.
 
 ## Autumn world content
 
@@ -74,5 +75,5 @@ Stage 2.5 module migration.
 ## Shaders
 
 `shaders/` contains the WGSL passes for dabs, terrain, grid, sky, shadows, the
-painted wanderer (`figure.wgsl`), and finish. Shader source is included at compile
-time from renderer modules.
+painted wanderer (`figure.wgsl`), scene-depth resolve, and finish. Shader source
+is included at compile time from renderer modules.

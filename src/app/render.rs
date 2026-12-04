@@ -137,16 +137,16 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
         let mut _render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("stage-10-scene-pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: state.scene_target.color_view(),
+                view: state.scene_target.scene_color_view(),
                 depth_slice: None,
-                resolve_target: None,
+                resolve_target: state.scene_target.color_resolve_target(),
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(state.clear.color),
                     store: wgpu::StoreOp::Store,
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: state.scene_target.depth_view(),
+                view: state.scene_target.scene_depth_view(),
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
                     store: wgpu::StoreOp::Store,
@@ -171,6 +171,24 @@ pub(crate) fn render(state: &mut State, window: &Window) -> bool {
         state
             .dab_renderer
             .render(&mut _render_pass, &state.camera_bind_group);
+    }
+
+    if let Some(depth_resolve_renderer) = state.depth_resolve_renderer.as_ref() {
+        let mut _depth_resolve_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("stage-10-scene-depth-resolve-pass"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: state.scene_target.depth_view(),
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        depth_resolve_renderer.render(&mut _depth_resolve_pass);
     }
 
     {

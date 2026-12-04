@@ -22,10 +22,14 @@ impl QualityPreset {
 
     pub const fn description(self) -> &'static str {
         match self {
-            Self::Low => "513 raster, reduced forest/dabs, 30 FPS, shadows off",
-            Self::Balanced => "769 raster, medium forest/dabs, 45 FPS",
-            Self::High => "1025 raster, full forest/dabs, 60 FPS",
+            Self::Low => "513 raster, reduced forest/dabs, 30 FPS, shadows off, default MSAA 1x",
+            Self::Balanced => "769 raster, medium forest/dabs, 45 FPS, default MSAA 4x",
+            Self::High => "1025 raster, full forest/dabs, 60 FPS, default MSAA 4x",
         }
+    }
+
+    pub const fn msaa_enabled_by_default(self) -> bool {
+        !matches!(self, Self::Low)
     }
 
     pub const fn settings(self) -> QualitySettings {
@@ -134,5 +138,12 @@ mod tests {
             );
             assert!(settings.max_fps > 0);
         }
+    }
+
+    #[test]
+    fn msaa_defaults_to_low_off_and_balanced_high_on() {
+        assert!(!QualityPreset::Low.msaa_enabled_by_default());
+        assert!(QualityPreset::Balanced.msaa_enabled_by_default());
+        assert!(QualityPreset::High.msaa_enabled_by_default());
     }
 }

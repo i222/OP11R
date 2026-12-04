@@ -1,7 +1,10 @@
 //! Engine-owned dabs GPU adapter.
 
 use crate::{
-    engine::render::floor_rings::{FloorRingConfig, FloorRingRenderer},
+    engine::render::{
+        floor_rings::{FloorRingConfig, FloorRingRenderer},
+        scene_multisample_state,
+    },
     engine::{
         contracts::packets::{DabRange, RepresentationRenderPacket},
         paint::{BrushChannel, BrushSheet, Dab, DabBatch, DabGpu},
@@ -48,6 +51,7 @@ impl DabRenderer {
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
+        sample_count: u32,
         camera_bind_group_layout: &wgpu::BindGroupLayout,
         shadow_bind_group_layout: &wgpu::BindGroupLayout,
         shadow_bind_group: &wgpu::BindGroup,
@@ -148,7 +152,10 @@ impl DabRenderer {
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
-            multisample: wgpu::MultisampleState::default(),
+            multisample: wgpu::MultisampleState {
+                alpha_to_coverage_enabled: sample_count > 1,
+                ..scene_multisample_state(sample_count)
+            },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_main"),
@@ -167,6 +174,7 @@ impl DabRenderer {
             queue,
             format,
             depth_format,
+            sample_count,
             camera_bind_group_layout,
             &brush_bind_group_layout,
             shadow_bind_group_layout,

@@ -9,6 +9,7 @@ use wgpu::util::DeviceExt;
 use crate::engine::{
     contracts::figure::{FigurePaletteUniform, FigureVertex},
     paint::grain::{GRAIN_SEED, GRAIN_SIZE, grain_sheet, halve},
+    render::scene_multisample_state,
 };
 
 /// Vertices the buffer holds before its first growth.
@@ -31,6 +32,7 @@ impl FigureRenderer {
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
+        sample_count: u32,
         camera_bind_group_layout: &wgpu::BindGroupLayout,
         palettes: &FigurePaletteUniform,
     ) -> Self {
@@ -130,7 +132,7 @@ impl FigureRenderer {
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
-            multisample: wgpu::MultisampleState::default(),
+            multisample: scene_multisample_state(sample_count),
             fragment: Some(wgpu::FragmentState {
                 module: &color_shader,
                 entry_point: Some("fs_main"),
@@ -316,11 +318,15 @@ mod tests {
     /// The figure's shaders are parsed and validated with the same naga that wgpu uses, so a WGSL mistake fails
     /// `cargo test` rather than the first frame.
     #[test]
-    fn figure_dab_and_sky_shaders_parse_and_validate() {
+    fn render_shaders_parse_and_validate() {
         for (name, source) in [
             ("figure.wgsl", include_str!("../../../shaders/figure.wgsl")),
             ("shadow.wgsl", include_str!("../../../shaders/shadow.wgsl")),
             ("dab.wgsl", include_str!("../../../shaders/dab.wgsl")),
+            (
+                "depth_resolve.wgsl",
+                include_str!("../../../shaders/depth_resolve.wgsl"),
+            ),
             ("sky.wgsl", include_str!("../../../shaders/sky.wgsl")),
         ] {
             let module =

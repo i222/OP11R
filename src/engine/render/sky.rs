@@ -7,6 +7,7 @@ use wgpu::util::DeviceExt;
 use crate::{
     app::config::ClearPreset,
     engine::render::depth::DEPTH_FORMAT,
+    engine::render::scene_multisample_state,
     engine::{camera::CameraUniform, paint::render_frame::WorldRenderFrame},
 };
 
@@ -44,6 +45,7 @@ impl SkyRenderer {
     pub fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        sample_count: u32,
         clear: ClearPreset,
         brush_bind_group_layout: &wgpu::BindGroupLayout,
         strokes: &[[f32; 4]],
@@ -99,7 +101,7 @@ impl SkyRenderer {
                 ..Default::default()
             },
             depth_stencil: Some(sky_depth_state()),
-            multisample: wgpu::MultisampleState::default(),
+            multisample: scene_multisample_state(sample_count),
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_main"),
@@ -138,7 +140,7 @@ impl SkyRenderer {
                 ..Default::default()
             },
             depth_stencil: Some(sky_depth_state()),
-            multisample: wgpu::MultisampleState::default(),
+            multisample: scene_multisample_state(sample_count),
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_stroke"),

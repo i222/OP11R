@@ -27,6 +27,8 @@ The broader project map is the [roadmap](../plans/roadmap.md).
 - Rapier physics and deterministic input replay;
 - GLB probing, CPU character adaptation, the painted wanderer, and placeholder
   fallback;
+- sample-count-aware 1×/4× scene rendering with WGSL depth resolve and a
+  capability-checked 1× fallback;
 - egui runtime diagnostics and PNG/runtime-report capture.
 
 ## Stage 2.5 result

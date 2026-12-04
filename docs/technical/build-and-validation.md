@@ -26,7 +26,8 @@ git diff --check
 `cargo test` covers deterministic seed/surface contracts, packet ownership,
 LOD/ring behavior, dab semantics, the kinematic character controller and
 locomotion rules, trunk collisions, camera follow and obstruction, and the
-synthetic world source. M2 additionally validates the 33-clip library,
+synthetic world source. Renderer checks also validate the WGSL depth-resolve
+shader and the 1× fallback/4× sample-count policy. M2 additionally validates the 33-clip library,
 8-way blend/transition logging, planted-foot slide at walk, run and sprint
 speeds, locomotion playback rate against the measured stride, the 30 finger
 joints used by relaxed hands, and a per-frame pose-change bound for a scripted
@@ -97,6 +98,9 @@ P replay, then the debug layer toggled with `Backquote` (warm/cool/dark presets,
 finish/depth/shadow/brush keys on 4, 5, L, and B), camera obstruction by
 trunks, screenshot capture, runtime reports, and clean shutdown. Compare
 deterministic runtime fields with the Stage 2 checkpoints in `docs/media/`.
+For MSAA, check Low starts at 1×, Balanced/High at 4×, changing presets restores
+their defaults, and the selected-mode diagnostic reports requested and active
+counts (including any fallback reason). Resize and capture in both 1× and 4×.
 
 For the painted wanderer, compare the body, hat, cloak and pins with the
 reference views `start`, `close` and `back`, and check the cloak while running.

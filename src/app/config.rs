@@ -63,6 +63,7 @@ pub struct StartupConfig {
     pub resolution: ResolutionPreset,
     pub quality: QualityPreset,
     pub quality_settings: QualitySettings,
+    pub msaa_enabled: bool,
     pub show_dialog: bool,
     /// `--capture-after <seconds>`: take one capture (PNG and runtime report) then quit.
     pub capture_after: Option<f32>,
@@ -76,6 +77,7 @@ impl StartupConfig {
         let mut resolution = ResolutionPreset::Compact;
         let mut quality = QualityPreset::Low;
         let mut quality_settings = quality.settings();
+        let mut msaa_enabled = quality.msaa_enabled_by_default();
         let mut setup = false;
         let mut no_setup = false;
         let mut explicit_selection = false;
@@ -116,6 +118,7 @@ impl StartupConfig {
                             _ => QualityPreset::Low,
                         };
                         quality_settings = quality.settings();
+                        msaa_enabled = quality.msaa_enabled_by_default();
                         explicit_selection = true;
                         index += 1;
                     }
@@ -230,6 +233,7 @@ impl StartupConfig {
             resolution,
             quality,
             quality_settings: quality_settings.normalized(),
+            msaa_enabled,
             show_dialog: setup || (!no_setup && !explicit_selection && capture_after.is_none()),
             capture_after,
         }
@@ -241,7 +245,9 @@ impl StartupConfig {
     }
 
     pub fn quality_label(self) -> &'static str {
-        if self.quality_settings == self.quality.settings() {
+        if self.quality_settings == self.quality.settings()
+            && self.msaa_enabled == self.quality.msaa_enabled_by_default()
+        {
             self.quality.label()
         } else {
             "custom"
@@ -250,11 +256,12 @@ impl StartupConfig {
 
     pub fn summary(self) -> String {
         format!(
-            "world={} resolution={} quality={} ({}) dab_density={:.2} floor_density={:.2} forest_density={:.2} max_fps={} shadows={} clear={}",
+            "world={} resolution={} quality={} ({}) msaa_requested={}x dab_density={:.2} floor_density={:.2} forest_density={:.2} max_fps={} shadows={} clear={}",
             self.world.label(),
             self.resolution.label(),
             self.quality_label(),
             self.quality.description(),
+            if self.msaa_enabled { 4 } else { 1 },
             self.quality_settings.dab_density,
             self.quality_settings.floor_density,
             self.quality_settings.forest_density,

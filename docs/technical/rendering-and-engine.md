@@ -14,17 +14,31 @@ dab instance buffers, the GPU floor rings' height/classification/noise textures
 and separate carpet/growth uniforms, the painted wanderer's triangle buffer with its
 palette uniform and grain texture, and egui resources.
 
+## Scene MSAA
+
+The startup dialog defaults to 1× on Low and 4× on Balanced/High; the individual
+`4× MSAA` toggle can override the preset until another preset is selected. If
+the adapter cannot use 4× for the selected scene color and depth formats, the
+renderer falls back to 1× and reports both the requested and active counts with
+the reason.
+
+At 4×, the sky, terrain, world color, figure color, and dab/floor-ring pipelines
+render into multisampled scene color and depth. Wgpu resolves color into the
+single-sample scene texture. `depth_resolve.wgsl` reads the four depth samples,
+chooses the minimum (nearest covered surface), and writes it into the
+single-sample depth texture consumed by finish. Shadow maps, finish, and egui
+remain 1×. Resize recreates the attachments and refreshes the resolve bindings.
+
 ## Pass order
 
 1. tree shadow depth pass;
 2. figure shadow depth pass: the debug ring and the painted wanderer's triangles;
-3. sky, terrain underpainting, and batched world geometry, with the debug ring;
-4. painted wanderer triangles (`shaders/figure.wgsl`);
-5. static, procedural carpet/growth, dynamic, and character dab batches (pins,
-   hat, cloak, and the marker);
-6. finish/raw fullscreen pass;
-7. egui diagnostics;
-8. optional surface readback and presentation.
+3. scene pass: sky, terrain, world, figure, and dab/floor-ring pipelines; color
+   resolves here when 4× is active;
+4. WGSL scene-depth resolve into single-sample depth when 4× is active;
+5. finish/raw fullscreen pass;
+6. egui diagnostics;
+7. optional surface readback and presentation.
 
 The order is intentionally preserved by `app/render.rs`. Finish and depth debug
 remain runtime controls, not separate application modes. The wanderer's paint is

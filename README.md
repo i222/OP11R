@@ -79,6 +79,15 @@ sky strokes. Automated tests check the golden tree, bark and leaf totals, and th
 static dab-layer budgets within ±5%. M4 is complete and was accepted after
 visual review.
 
+The M5 MSAA slice is integrated: Low defaults to 1×, Balanced/High to 4×, and
+the startup dialog offers an individual toggle that resets when a preset is
+selected. Supported 4× uses color resolve plus a WGSL minimum-of-four depth
+resolve; unsupported adapters fall back to 1× with the reason shown in
+diagnostics. Shadow maps, finish, and UI remain 1×. Low 1× / Balanced 4× Metal
+smoke runs, including live resize, capture, and clean shutdown, passed on
+4 Dec 2026. User review of edge behavior and performance measurement remain
+open; the other M5 lighting and atmosphere work is not complete.
+
 Detailed plan: [Stage 3 Autumn parity plan](docs/plans/stage-3-autumn-parity-plan.md).
 
 ## Preview
@@ -146,8 +155,9 @@ Run the command from the repository root. `--clear` accepts `warm`, `cool`, and
 When no performance parameters are provided, the application opens a graphical
 startup dialog before building the world. It supports world and resolution
 selection, a quality preset, and individual controls for terrain cells,
-content extent, dab/forest density, leaves, particles, shadows, FPS, and frame
-latency. `--setup` forces the dialog; `--no-setup` accepts the safe defaults.
+content extent, dab/forest density, leaves, particles, shadows, MSAA, FPS, and
+frame latency. Low defaults to 1× MSAA; Balanced and High default to 4×.
+`--setup` forces the dialog; `--no-setup` accepts the safe defaults.
 
 On an older GPU, start with a bounded performance preset:
 

@@ -27,9 +27,10 @@ use crate::{
         paint::{BrushSheet, DabBatch, DynamicDabField, TERRAIN_DAB_COUNT, WorldRenderFrame},
         physics::PhysicsState,
         render::{
-            DEPTH_FORMAT, DabRenderer, FigureRenderer, FinishRenderer, FloorRingConfig,
-            FloorRingPalette, SceneTarget, ShadowRenderer, SkyRenderer, TerrainRenderer,
-            TerrainSurfaceData, WorldRenderer,
+            DEPTH_FORMAT, DabRenderer, DepthResolveRenderer, FigureRenderer, FinishRenderer,
+            FloorRingConfig, FloorRingPalette, SceneTarget, ShadowRenderer, SkyRenderer,
+            TerrainRenderer, TerrainSurfaceData, WorldRenderer, msaa_x4_unavailable_reason,
+            select_sample_count,
         },
         runtime::WorldRuntime,
         world::WorldFrame,
@@ -74,6 +75,9 @@ pub(crate) struct State {
     pub(super) dab_renderer: DabRenderer,
     pub(super) dynamic_dabs: DynamicDabField,
     pub(super) scene_target: SceneTarget,
+    pub(super) depth_resolve_renderer: Option<DepthResolveRenderer>,
+    pub(super) sample_count: u32,
+    pub(super) msaa_fallback_reason: Option<&'static str>,
     pub(super) finish_renderer: FinishRenderer,
     pub(super) shadow_renderer: ShadowRenderer,
     pub(super) terrain_renderer: TerrainRenderer,
@@ -197,6 +201,14 @@ impl State {
             .find(wgpu::TextureFormat::is_srgb)
             .or_else(|| capabilities.formats.first().copied())
             .ok_or("surface exposes no compatible texture formats")?;
+        let msaa_unavailable_reason = msaa_x4_unavailable_reason(&adapter, format);
+        let sample_count =
+            select_sample_count(startup.msaa_enabled, msaa_unavailable_reason.is_none());
+        let msaa_fallback_reason = if startup.msaa_enabled {
+            msaa_unavailable_reason
+        } else {
+            None
+        };
 
         let present_mode = if capabilities
             .present_modes
@@ -226,7 +238,16 @@ impl State {
         let surface_raster = world_runtime.surface_raster();
         let initial_render_frame =
             WorldRenderFrame::from_world(world_definition, WorldFrame::default(), surface_raster);
-        let scene_target = SceneTarget::new(&device, size.width.max(1), size.height.max(1), format);
+        let scene_target = SceneTarget::new(
+            &device,
+            size.width.max(1),
+            size.height.max(1),
+            format,
+            sample_count,
+        );
+        let depth_resolve_renderer = scene_target
+            .msaa_depth_view()
+            .map(|view| DepthResolveRenderer::new(&device, view));
         let camera_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("stage-01-camera-uniform"),
             contents: bytemuck::bytes_of(&frame.camera_uniform(initial_render_frame)),
@@ -282,6 +303,7 @@ impl State {
             &device,
             format,
             DEPTH_FORMAT,
+            sample_count,
             &camera_bind_group_layout,
             world_render_packet,
             &character,
@@ -291,6 +313,7 @@ impl State {
             &queue,
             format,
             DEPTH_FORMAT,
+            sample_count,
             &camera_bind_group_layout,
             &crate::engine::character::figure::palette_uniform(world_sun),
         );
@@ -304,6 +327,7 @@ impl State {
             &device,
             format,
             DEPTH_FORMAT,
+            sample_count,
             &camera_bind_group_layout,
             shadow_renderer.receiver_bind_group_layout(),
             shadow_renderer.receiver_bind_group(),
@@ -315,6 +339,7 @@ impl State {
             &queue,
             format,
             DEPTH_FORMAT,
+            sample_count,
             &camera_bind_group_layout,
             shadow_renderer.receiver_bind_group_layout(),
             shadow_renderer.receiver_bind_group(),
@@ -344,6 +369,7 @@ impl State {
         let sky_renderer = SkyRenderer::new(
             &device,
             format,
+            sample_count,
             startup.clear,
             &brush_bind_group_layout,
             &sky_strokes,
@@ -408,6 +434,9 @@ impl State {
             dab_renderer,
             dynamic_dabs,
             scene_target,
+            depth_resolve_renderer,
+            sample_count,
+            msaa_fallback_reason,
             finish_renderer,
             shadow_renderer,
             terrain_renderer,
@@ -457,7 +486,7 @@ impl State {
             state.config.width, state.config.height
         );
         println!("Scale factor: {:.2}", state.scale_factor);
-        println!("MSAA: 1x; multisampling is not enabled in the current renderer");
+        println!("MSAA: {}", state.msaa_status());
         println!(
             "Timestamp queries: {}",
             adapter_features.contains(wgpu::Features::TIMESTAMP_QUERY)
@@ -581,6 +610,12 @@ impl State {
         self.frame.resize(size.width, size.height);
         self.scene_target
             .resize(&self.device, size.width, size.height, self.config.format);
+        if let (Some(renderer), Some(source_depth)) = (
+            self.depth_resolve_renderer.as_mut(),
+            self.scene_target.msaa_depth_view(),
+        ) {
+            renderer.resize_source(&self.device, source_depth);
+        }
         self.finish_renderer.resize_scene(
             &self.device,
             self.scene_target.color_view(),
@@ -589,13 +624,26 @@ impl State {
         self.surface.configure(&self.device, &self.config);
     }
 
+    pub(crate) fn msaa_status(&self) -> String {
+        let requested_count = if self.startup.msaa_enabled { 4 } else { 1 };
+        let mut status = format!("requested={requested_count}x actual={}x", self.sample_count);
+        if self.sample_count > 1 {
+            status.push_str(" (WGSL min-of-4 depth resolve)");
+        }
+        if let Some(reason) = self.msaa_fallback_reason {
+            status.push_str(&format!(" (fallback: {reason})"));
+        }
+        status
+    }
+
     pub(crate) fn window_title(&self) -> String {
         let position = self.frame.camera.position();
         format!(
-            "{} — {} — {} — {}×{} — cam:{:.1},{:.1},{:.1} — clear:{}",
+            "{} — {} — {} — MSAA {}x — {}×{} — cam:{:.1},{:.1},{:.1} — clear:{}",
             project::DISPLAY_NAME,
             self.startup.quality_label(),
             self.startup.world.label(),
+            self.sample_count,
             self.size.width,
             self.size.height,
             position.x,

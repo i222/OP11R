@@ -6,8 +6,8 @@ for M1–M3 passed on 4 Dec 2026; the pointer-lock spike is still open. M0 is cl
 the baseline is recorded and the golden values are checked by Rust tests; the
 reference views and the reference-noise measurement were dropped (D8). M4 is
 complete: the reference forest matches the golden dump at full density, and the user
-declared M4 ready on 3 Dec 2026 (D8). M5 starts after the MSAA spike (R2) is run and
-recorded.
+declared M4 ready on 3 Dec 2026 (D8). D10 selects shader-based depth resolve for M5.
+R2 passed on the NVIDIA GeForce GT 750M/Metal on 4 Dec 2026; M5 is unblocked.
 
 Scope: the Autumn wood only. The reference is the original Oil Paint web project
 (`scene=autumn`). It is read-only and never vendored here. Files are cited by
@@ -47,8 +47,9 @@ missing technology.**
    of magnitude more raw FP32 throughput than a GeForce GT 750M (estimate from
    published peak figures). Reference dab budgets therefore cannot be assumed on
    that machine. M7 turns them into measured presets.
-3. Two platform behaviours need a spike before they are committed: pointer-lock
-   look on macOS, and MSAA together with depth on Metal.
+3. Pointer-lock look on macOS still needs its spike. The MSAA/depth spike and
+   the full-scene 1×/4× resize/capture smoke passed on Metal; user edge review
+   remains in M5.
 
 Everything else maps onto existing crates and code:
 
@@ -414,8 +415,11 @@ reference. The High/Metal checkpoint was accepted with the M4 review.
 
 ### M5 — Light, shade, mist and finish (L)
 
-Status: not started. The gate passed: the manual macOS checks for M1–M3 passed on
-4 Dec 2026. Before M5 starts, the MSAA spike (R2) must be run on macOS and recorded here.
+Status: in progress. The scene-MSAA integration slice and automated gates pass.
+Low 1× and Balanced 4× Metal smoke runs, live resize, capture, and clean shutdown
+passed on 4 Dec 2026. The M1–M3 manual macOS gate and isolated R2 depth-resolve
+spike also passed (section 8); user review of full-scene edge behavior remains
+an M5 check, with performance measured in M7.
 
 - Sun shade map at 4096×2560 (fallback 2048×1280 on low). Per-dab shade lookup with
   bias 0.0009. 5-tap soft figure shadow.
@@ -424,12 +428,18 @@ Status: not started. The gate passed: the manual macOS checks for M1–M3 passed
   The bounce on figure undersides is (0.1, 0.045, 0.0). The wanderer's paint reads
   `sunAt`.
 - Backlight and the reference `lobes` (its shade scene) move here from M4.
-- MSAA 4× colour target with resolve, and alpha-to-coverage on dab pipelines. The
-  depth strategy comes from the spike: MSAA depth resolve, or a separate
-  single-sample depth pass. Scope: every pipeline that draws into the scene target, all
-  in `src/engine/render/`: `sky.rs`, `figure.rs`, `dabs.rs`, `terrain.rs`,
-  `floor_rings.rs`, `world.rs`, `shadow.rs`, `finish.rs`, `depth.rs` and
-  `scene_target.rs`.
+- Scene MSAA integration: Low defaults to 1×; Balanced/High default to 4×, with
+  an individual startup-dialog toggle that resets on preset selection. Check
+  adapter format capabilities and fall back to 1× with the reason in startup
+  and runtime diagnostics when 4× is unavailable. At 4×, `sky.rs`, `figure.rs`
+  color, `dabs.rs`, `terrain.rs`, `floor_rings.rs`, and `world.rs` match the
+  multisampled scene color/depth attachments. Color resolves through the scene
+  pass; `depth_resolve.rs` / `shaders/depth_resolve.wgsl` writes the minimum of
+  four depth samples to the single-sample depth texture consumed by finish.
+  Shadow maps, finish, and UI stay 1×. Dab alpha-to-coverage is enabled only
+  above 1×; the 1× path retains ordinary alpha blending. The 1×/4× Metal
+  profile, resize, capture, and shutdown smoke passed on 4 Dec; review edge
+  behavior by eye and measure full-scene cost in M7.
 - Sun shafts in `shaders/finish.wgsl`: 22 steps over min(far, 85) m, off on low. The
   reference loop (`src/oilpaint/finish.js`, shafts block at lines 63–79) also uses
   weight `exp(-t·reach·0.022)`, thickness `1 - exp(-reach·0.03)`, the offset 0.34, gain
@@ -455,6 +465,8 @@ Status: not started. The gate passed: the manual macOS checks for M1–M3 passed
   - Per-layer dab counts stay within ±5% of the M4 totals.
   - Cost recorded against the M0 baseline: CPU time per phase (basic timers added in
     M5), GPU time with M7.
+  - Metal smoke (1×/4×, live resize, capture, clean shutdown) passed on 4 Dec;
+    preset-toggle reset is unit-tested. The user reviews edge behavior by eye.
   - No shimmer check on a still camera. The scene moves by design (wind, dynamic leaves,
     the wanderer's pose), so a frame-to-frame threshold would not measure shimmer.
   - The user reviews the lit wood, the wanderer and the mist by eye (D8).
@@ -531,7 +543,7 @@ character results.
 
 ## 7. Decisions
 
-D1 to D6 were answered when Stage 3 started. D7 is open. D8 and D9 were settled while
+D1 to D6 were answered when Stage 3 started. D7 is open. D8 to D10 were settled while
 the plan was revised. The options below are kept for reference.
 
 | ID | Decision |
@@ -545,6 +557,7 @@ the plan was revised. The options below are kept for reference.
 | D7 | Add a dev-only scripted view option (`--view`) and a fixed clock. Open, and not needed while the reference views are dropped (D8). The one-shot `--capture-after` is in instead. |
 | D8 | The user judges the visual match by eye. The gate is analytic: exact formulas, counts and constants. Reference views, the reference-noise measurement and image metrics are dropped. |
 | D9 | Comparison and capture scripts stay outside the repository, in `tmp/parity-tools/`, with a README. They come back only when the user asks. |
+| D10 | M5 depth: use a fullscreen WGSL pass to resolve the minimum of the four multisampled `Depth32Float` values into the existing single-sample depth target. `wgpu 27` has no depth `resolve_target`. R2 passed on Metal and this path is integrated; use a separate single-sample depth-only pass only if full-scene validation reveals a failure. |
 
 Decisions of 4 Dec 2026 (answers to the pre-M5 questions):
 
@@ -556,6 +569,12 @@ Decisions of 4 Dec 2026 (answers to the pre-M5 questions):
 - Leftovers: cast shadows, backlight, mist and `lobes` go to M5. Gust pale-back goes to M6.
 - Cost: basic CPU phase timers are added in M5. GPU timestamps stay in M7.
 - Start: M5 starts only after the MSAA spike (R2) is run and recorded.
+- Depth (D10): the selected shader resolve uses the minimum sample because the current
+  depth convention clears to 1.0 and uses `LessEqual`. R2 passed on the target Metal
+  adapter; the full-scene path is integrated and its visual validation remains open.
+- Low fallback: when rendering without MSAA (`sample_count = 1`), alpha-to-coverage is
+  disabled and ordinary alpha blending is retained. Alpha-to-coverage with one sample
+  is invalid.
 
 Options as originally asked:
 
@@ -593,17 +612,32 @@ Options as originally asked:
   so it needs approval. *(Recommended.)*
   (b) Use the existing replay (`P`) only. No fixed views.
 
-## 8. Risks
+## 8. Risks and technical debt
 
 | ID | Risk | Mitigation |
 |---|---|---|
-| R1 | Frame cost on the GT 750M | M0 baseline, presets, D3 target, budgets measured at every milestone |
-| R2 | MSAA with depth on Metal | Spike before M5, not run as of 4 Dec 2026. Fallback: alpha-to-coverage without MSAA on low |
+| R1 | Frame cost on the GT 750M | The short Metal smoke showed 7.8 FPS on Low (1×) and 9.2 FPS on Balanced (4×) at 1600×1000; after resizing Balanced to 2048×1280 it showed 3.6 FPS. These are brief runtime diagnostics, not a controlled benchmark; M7 must measure and tune against the M0 baseline and D3 target. |
+| R2 | MSAA depth on Metal | Isolated resolve and full-scene 1×/4× profile, resize, capture, and shutdown smoke passed; visual edge review remains in M5 and cost measurement in M7. Low without MSAA disables alpha-to-coverage. |
 | R3 | macOS pointer lock through winit `Locked` | Spike: relative deltas, cursor hidden, restored on focus loss. Fallback: RMB look |
 | R4 | Rapier 0.36 KCC differs from the JS 0.21 KCC | Scripted tests per behaviour; tune to tests, not to memory |
 | R5 | Character port is large (animator about 600 lines, player about 380, cloak about 220) | Split into M2 and M3, each with its own gate |
 | R6 | Visual judgement is subjective | The user judges by eye (D8); formulas, counts and constants are checked by tests |
 | R7 | Character assets not hydrated | Check before judging character results (`AGENTS.md`) |
+
+### R2 spike result and remaining technical debt
+
+- **R2 passed** with `cargo run --example r2_msaa_depth_resolve` on the NVIDIA GeForce
+  GT 750M (`Metal`, `DiscreteGpu`). The adapter supports 4× MSAA color resolve and
+  sampleable 4× `Depth32Float`. The WGSL pass resolved the minimum of four depth samples
+  into a single-sample target with no `wgpu` validation errors.
+- The readback check found 429 partial-coverage color-edge pixels and zero pixels where
+  the depth resolve lost foreground coverage. The side-by-side diagnostic is
+  `artifacts/parity/r2-depth-resolve.png`.
+- **TD1 — full-scene edge behavior and cost:** the 256×256 spike verifies the resolve
+  mechanics, not the finished renderer. The integrated pass intentionally chooses
+  foreground depth at any partially covered edge sample; check for visible edge
+  expansion during M5's Metal review and measure full-scene cost in M7. This is an
+  open validation item, not an implementation blocker.
 
 ## 9. Module boundaries (proposed)
 
@@ -615,7 +649,8 @@ adaptation and GPU rendering stay separate.
   and pins modules (M2, M3).
 - `src/worlds/autumn/`: sky strokes, and the reference RNG (M4). Keep Autumn-specific
   constants here, not in the engine.
-- `src/engine/render/`: shade map and MSAA targets (M5). WGSL stays in `shaders/`.
+- `src/engine/render/`: shade map, sample-count-aware scene targets, and depth
+  resolve (M5). WGSL stays in `shaders/`.
 - `src/app/`: input bindings, dev-only view option if D7 is yes.
 
 ### World guards

@@ -9,6 +9,7 @@ use wgpu::util::DeviceExt;
 use crate::engine::{contracts::surface::SurfaceRaster, runtime::RingGridSpec};
 
 use super::noise_sheet::noise_sheet_mips;
+use super::scene_multisample_state;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FloorRingPalette {
@@ -109,6 +110,7 @@ impl FloorRingRenderer {
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
+        sample_count: u32,
         camera_bind_group_layout: &wgpu::BindGroupLayout,
         brush_bind_group_layout: &wgpu::BindGroupLayout,
         shadow_bind_group_layout: &wgpu::BindGroupLayout,
@@ -345,7 +347,7 @@ impl FloorRingRenderer {
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
-            multisample: wgpu::MultisampleState::default(),
+            multisample: scene_multisample_state(sample_count),
             fragment: Some(wgpu::FragmentState {
                 module: shader,
                 entry_point: Some("fs_main"),
@@ -379,7 +381,7 @@ impl FloorRingRenderer {
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
-            multisample: wgpu::MultisampleState::default(),
+            multisample: scene_multisample_state(sample_count),
             fragment: Some(wgpu::FragmentState {
                 module: shader,
                 entry_point: Some("fs_main"),
