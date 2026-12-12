@@ -185,6 +185,15 @@ evidence.
 
 ## C5 — Grass tufts: scattered blades vs radiating fans
 
+Status: implemented 12 Dec 2026. CPU grass now grows in tufts of five
+blades from one base point (±0.15 m), fanning ±63° around a tuft azimuth
+with stronger outward lean, in a straw-leaning palette; blade count is
+unchanged. The WGSL growth ring already fanned per cell — its grass fan
+lean was raised and the wind pull reduced so the fan stays readable.
+Verified by `grass_blades_grow_in_tufts_from_shared_bases` and
+`grass_blades_fan_outward_and_the_palette_is_straw`; by-eye check against
+`ground.PNG` still open.
+
 **Original.** `ground.PNG` and `bushes-and-a-view.PNG`: tufts are fans of
 thin pale straw blades radiating from a single base point, visible across
 the clearing as light punctuation.

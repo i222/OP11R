@@ -1077,8 +1077,9 @@ fn floor_growth_vs_main(
     let time = camera.world.time_dt_wind.x;
     let wind = camera.world.time_dt_wind.zw;
     let sway = sin(time * (1.6 + frond.z) + frond.w * 40.0) * (0.04 + 0.1 * gust);
-    let lean = fan * mix(0.9 + 1.3 * frond.y, 0.12 + 0.4 * frond.y, grass)
-        + wind * (0.08 + 0.6 * gust + sway);
+    // Grass keeps its cell fan readable: stronger fan lean, gentler wind pull.
+    let lean = fan * mix(0.9 + 1.3 * frond.y, 0.35 + 0.55 * frond.y, grass)
+        + wind * (0.08 + 0.6 * gust + sway) * mix(1.0, 0.55, grass);
     let direction = normalize(vec3<f32>(lean.x, 1.0, lean.y));
     let dab_width = mix(0.17, 0.04, grass) * (0.8 + 0.5 * frond.x);
     let dab_height = mix(0.45, 0.85, frond.z)

@@ -16,15 +16,17 @@ const GRASS_DAB_TARGET: usize = 45_000;
 const PATH_GAP: f32 = 0.65;
 const TREE_GAP: f32 = 1.35;
 
+/// Straw-leaning grass tones: the reference tufts read as pale fans against
+/// the dark carpet (`tmp/original-screens/ground.PNG`), not dark green.
 const GRASS_PALETTE: [Vec3; 8] = [
-    Vec3::new(0.16, 0.30, 0.09),
-    Vec3::new(0.22, 0.39, 0.11),
-    Vec3::new(0.30, 0.45, 0.13),
-    Vec3::new(0.38, 0.42, 0.12),
-    Vec3::new(0.48, 0.40, 0.10),
-    Vec3::new(0.24, 0.33, 0.08),
-    Vec3::new(0.42, 0.32, 0.08),
-    Vec3::new(0.19, 0.25, 0.07),
+    Vec3::new(0.32, 0.44, 0.15),
+    Vec3::new(0.44, 0.50, 0.20),
+    Vec3::new(0.56, 0.53, 0.24),
+    Vec3::new(0.66, 0.59, 0.29),
+    Vec3::new(0.50, 0.47, 0.18),
+    Vec3::new(0.38, 0.43, 0.14),
+    Vec3::new(0.60, 0.54, 0.22),
+    Vec3::new(0.42, 0.46, 0.17),
 ];
 
 pub fn generate(surface: &SurfaceRaster, world_layout: &WorldLayout, sun: Vec3) -> Vec<Dab> {
@@ -128,38 +130,43 @@ fn append_grass(dabs: &mut Vec<Dab>, surface: &SurfaceRaster, tree_bases: &[Vec2
         if accepted >= target {
             break;
         }
+        // Five blades per tuft, all rooted at (nearly) one base point: the
+        // reference grass grows in radiating fans, not as scattered singles.
         let cluster = index / 5;
         let center_x = hash(cluster + 700, 0) * surface.content_extent() * 1.88
             - surface.content_extent() * 0.94;
         let center_z = hash(cluster + 700, 1) * surface.content_extent() * 1.88
             - surface.content_extent() * 0.94;
-        let x = center_x + (hash(index + 700, 2) - 0.5) * 1.65;
-        let z = center_z + (hash(index + 700, 3) - 0.5) * 1.45;
+        let x = center_x + (hash(index + 700, 2) - 0.5) * 0.3;
+        let z = center_z + (hash(index + 700, 3) - 0.5) * 0.3;
         if excluded(surface, x, z, tree_bases) {
             continue;
         }
 
         let xz = Vec2::new(x, z);
         let normal = surface.normal_at(xz);
-        let angle = hash(index + 700, 4) * std::f32::consts::TAU;
+        // Fan: the tuft has a base azimuth, blades spread +-63 degrees
+        // around it and lean outward as they rise.
+        let tuft_angle = hash(cluster + 700, 4) * std::f32::consts::TAU;
+        let angle = tuft_angle + (hash(index + 700, 4) - 0.5) * 2.2;
         let planar = Vec3::new(angle.cos(), 0.0, angle.sin());
         let level = index % 12;
         let (height, lean, width) = if level < 4 {
             (
                 0.24 + hash(index + 700, 5) * 0.14,
-                0.20 + hash(index + 700, 6) * 0.10,
+                0.30 + hash(index + 700, 6) * 0.20,
                 0.035 + hash(index + 700, 7) * 0.035,
             )
         } else if level < 9 {
             (
                 0.45 + hash(index + 700, 5) * 0.27,
-                0.16 + hash(index + 700, 6) * 0.10,
+                0.42 + hash(index + 700, 6) * 0.20,
                 0.045 + hash(index + 700, 7) * 0.045,
             )
         } else {
             (
                 0.78 + hash(index + 700, 5) * 0.40,
-                0.10 + hash(index + 700, 6) * 0.10,
+                0.55 + hash(index + 700, 6) * 0.20,
                 0.055 + hash(index + 700, 7) * 0.055,
             )
         };
@@ -200,4 +207,68 @@ fn hash(index: usize, channel: u32) -> f32 {
         .wrapping_mul(0x9E37_79B9)
         .wrapping_add(channel.wrapping_mul(0x68BC_21EB));
     legacy_mix(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GRASS_PALETTE, append_grass};
+    use crate::engine::{contracts::surface::SurfaceField, paint::Dab, world::AUTUMN_WORLD_CONFIG};
+
+    fn grass_dabs(target: usize) -> Vec<Dab> {
+        let surface = SurfaceField::from_config(AUTUMN_WORLD_CONFIG).rasterize(33);
+        let mut dabs = Vec::new();
+        append_grass(&mut dabs, &surface, &[], target);
+        dabs
+    }
+
+    #[test]
+    fn grass_blades_grow_in_tufts_from_shared_bases() {
+        let dabs = grass_dabs(3000);
+        assert!(dabs.len() >= 1000, "expected most blades accepted");
+        // Every blade has its tuft mates within a few decimetres: the median
+        // nearest-neighbour distance stays inside the tuft radius.
+        let mut nearest: Vec<f32> = Vec::with_capacity(dabs.len());
+        for (index, dab) in dabs.iter().enumerate() {
+            let mut best = f32::MAX;
+            for (other_index, other) in dabs.iter().enumerate() {
+                if other_index == index {
+                    continue;
+                }
+                let distance = (dab.position - other.position).length();
+                if distance < best {
+                    best = distance;
+                }
+            }
+            nearest.push(best);
+        }
+        nearest.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let median = nearest[nearest.len() / 2];
+        assert!(
+            median < 0.35,
+            "median nearest-blade distance {median:.2} m means scattered singles, not tufts"
+        );
+    }
+
+    #[test]
+    fn grass_blades_fan_outward_and_the_palette_is_straw() {
+        let dabs = grass_dabs(2000);
+        let mean_up = dabs.iter().map(|dab| dab.direction.y).sum::<f32>() / dabs.len() as f32;
+        assert!(
+            mean_up < 0.92,
+            "blades should lean out of the tuft: mean direction.y {mean_up:.2}"
+        );
+        assert!(
+            GRASS_PALETTE.iter().all(|c| c.x > c.z + 0.15),
+            "grass palette should lean warm straw, not dark green"
+        );
+        let mean_luminance = GRASS_PALETTE
+            .iter()
+            .map(|c| (c.x + c.y + c.z) / 3.0)
+            .sum::<f32>()
+            / GRASS_PALETTE.len() as f32;
+        assert!(
+            mean_luminance > 0.35,
+            "palette too dark: {mean_luminance:.2}"
+        );
+    }
 }
