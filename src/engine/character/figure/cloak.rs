@@ -256,7 +256,11 @@ impl Cloak {
                 if normal.dot(camera - centre) < 0.0 {
                     normal = -normal;
                 }
-                let lit = palette::lit(normal, sun);
+                // C7: cloth lifted off pure shade. Measured on this rig, the
+                // side away from the sun sat at lit 0.00 (75% of dabs in the
+                // shade tone); the reference cloak reads half/light from
+                // every side. Body and skin keep the plain curve.
+                let lit = 0.30 + 0.70 * palette::lit(normal, sun);
                 let colour = palette::paint3(&palette::CLOAK, lit, random.x);
                 let colour = palette::bounced(colour, normal, lit);
                 let colour = palette::jitter(colour, Vec3::new(random.y, random.z, random.w), 0.35);
@@ -526,7 +530,7 @@ fn thread(rest: &[Vec3], a: usize, b: usize, stiffness: f32) -> Thread {
 mod tests {
     use glam::{Vec2, Vec3};
 
-    use super::{COLS, Cloak, SQUARES, Stick};
+    use super::{COLS, Cloak, ROWS, SQUARES, Stick};
     use crate::engine::world::WorldWind;
 
     /// A cloak on a rig of its own, hung from a collar at 1.45 m: the shoulders across x, the back at +z.
@@ -628,6 +632,55 @@ mod tests {
             // Its ground component always runs down the wind, at least at the calm 0.4 m/s.
             assert!(wind.x * WorldWind::DIRECTION.x + wind.z * WorldWind::DIRECTION.y > 0.0);
         }
+    }
+
+    #[test]
+    fn cloak_side_away_from_the_sun_keeps_half_tone_without_flattening_the_sun_side() {
+        let mut cloak = hung();
+        let mut clock = 0.0;
+        for _ in 0..600 {
+            cloak.advance(1.0 / 60.0, clock, &still_ground);
+            clock += 1.0 / 60.0;
+        }
+        let sun = Vec3::new(-0.44, 0.5, -0.75).normalize();
+        // Mirrors push_dabs: flip the normal to the camera, then the C7 lift.
+        let lifted = |cloak: &Cloak, camera: Vec3| {
+            let mut lits = Vec::new();
+            for j in 0..ROWS - 1 {
+                for i in 0..COLS - 1 {
+                    let a = i + j * COLS;
+                    let centre = (cloak.points[a]
+                        + cloak.points[a + 1]
+                        + cloak.points[a + COLS]
+                        + cloak.points[a + COLS + 1])
+                        * 0.25;
+                    let mut normal = cloak.normals[a].normalize_or_zero();
+                    if normal.dot(camera - centre) < 0.0 {
+                        normal = -normal;
+                    }
+                    lits.push(0.30 + 0.70 * super::palette::lit(normal, sun));
+                }
+            }
+            lits.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            lits
+        };
+        // Rig front (+z) faces away from this sun: before the lift its
+        // median was 0.00; now it should sit at the half-tone edge.
+        let away = lifted(&cloak, Vec3::new(0.0, 1.5, 5.0));
+        let mid = away.len() / 2;
+        assert!(
+            away[0] >= 0.29 && away[mid] >= 0.28 && away[mid] < 0.45,
+            "away side should hold half-tone, got min {:.2} median {:.2}",
+            away[0],
+            away[mid]
+        );
+        // Rig back (-z) faces the sun: still bright, not flattened.
+        let toward = lifted(&cloak, Vec3::new(0.0, 1.5, -5.0));
+        assert!(
+            toward[mid] >= 0.8,
+            "sun side should stay in the light tone, median {:.2}",
+            toward[mid]
+        );
     }
 
     #[test]

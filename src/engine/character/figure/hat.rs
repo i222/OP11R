@@ -111,7 +111,10 @@ impl Hat {
             let position = hat.transform_point3(dab.position);
             let normal = hat.transform_vector3(dab.normal).normalize_or_zero();
             let random = palette::hash4(dab.seed * 3.7 + 1.0);
-            let lit = palette::lit(normal, sun);
+            // C7: the crown faces the sky, so the plain curve put it in the
+            // cream light tone; scaled down it reads as the reference's
+            // mid-tan half-tone (measured crown mean 0.66, top 0.84).
+            let lit = palette::lit(normal, sun) * 0.82;
             // The hat takes no bounce and no sky: only its own colour, broken stroke by stroke.
             let colour = palette::jitter(
                 palette::paint3(&palette::HAT, lit, random.x),
@@ -234,6 +237,32 @@ mod tests {
         // Two triangles per profile segment per lathe segment, three corners each.
         assert_eq!(corners.len(), SEGMENTS * (PROFILE.len() - 1) * 6);
         assert!(corners.iter().all(|&index| index < vertices.len()));
+    }
+
+    #[test]
+    fn hat_crown_reads_as_mid_tan_not_cream() {
+        use super::super::palette;
+        use glam::Vec3;
+        let sun = Vec3::new(-0.44, 0.5, -0.75).normalize();
+        // Mirrors push_dabs: the C7 scale on the plain curve.
+        let lit = |normal: Vec3| palette::lit(normal, sun) * 0.82;
+        let dabs = hat_dabs();
+        let crown: Vec<f32> = dabs
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| i % 3 == 0)
+            .map(|(_, d)| lit(d.normal.normalize_or_zero()))
+            .collect();
+        let mean = crown.iter().sum::<f32>() / crown.len() as f32;
+        assert!(
+            mean < 0.58,
+            "crown mean lit should sit in the half-tone, got {mean:.2}"
+        );
+        let top = lit(Vec3::Y);
+        assert!(
+            top < 0.72 && top > 0.6,
+            "zenith should stay half/light-edge (tan with sun stamps), got {top:.2}"
+        );
     }
 
     #[test]

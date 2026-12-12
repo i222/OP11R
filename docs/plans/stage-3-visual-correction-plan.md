@@ -259,6 +259,20 @@ shaders drive the floor toward a dark floor value.
 
 ## C7 — Clothing: palettes are exact, lighting is not
 
+Status: implemented 13 Dec 2026, data first. Measured on the settled cloth
+rig with the world sun: the side away from the sun sat at `lit` median 0.00
+(75% of cloak dabs in the pure shade tone), and the hat crown averaged 0.66
+with zenith 0.84 (cream light tone). Fixes are cloth-only curve adjustments,
+palettes and body/skin lighting untouched: cloak `lit` lifted to
+`0.30 + 0.70 * lit` in `push_dabs` (away side now holds the half-tone edge,
+sun side median stays ≥0.8), hat `lit` scaled ×0.82 (crown mean <0.58,
+zenith ~0.69: mid-tan with sun stamps). Verified per plan step 3: cloak dab
+size 0.105 × 0.19 m and hat 0.065 × 0.15 m already match; cloak drop is
+1.08 m (hem at 0.37 m on the 1.8 m rig, mid-calf) from the reference grid,
+left unchanged — the captures' "shorter cloak" reading was the shade tone
+blending into the trousers. Regression tests pin both distributions.
+By-eye check via `start`/`close`/`back` captures still open.
+
 **Original.** `player-view-from-behind.PNG`: the cloak is vivid cobalt with
 bright vertical light stamps, wide across the shoulders and reaching the
 knees. `player-profile-idle.PNG`: saturated blue side panels, straw hat
