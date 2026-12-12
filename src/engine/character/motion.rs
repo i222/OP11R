@@ -160,10 +160,11 @@ struct OneShot {
     rate: f32,
     looped: bool,
     done: bool,
+    blend_seconds: f32,
 }
 
 impl OneShot {
-    fn new(clip: &str, from: f32, to: f32, rate: f32, looped: bool) -> Self {
+    fn new(clip: &str, from: f32, to: f32, rate: f32, looped: bool, blend_seconds: f32) -> Self {
         Self {
             clip: clip.to_owned(),
             from,
@@ -173,6 +174,7 @@ impl OneShot {
             rate,
             looped,
             done: false,
+            blend_seconds,
         }
     }
 
@@ -507,9 +509,8 @@ impl LocomotionAnimator {
     ) {
         self.mode = mode;
         self.current_label = clip.to_owned();
-        self.one_shot = Some(OneShot::new(clip, from, to, rate, false));
+        self.one_shot = Some(OneShot::new(clip, from, to, rate, false, blend_seconds));
         self.transition_log.push(format!("{}:{clip}", mode.label()));
-        let _ = blend_seconds;
     }
 
     fn finish_loco(&mut self, input: AnimationInput, stopped: bool) {
@@ -555,7 +556,7 @@ impl LocomotionAnimator {
                     synced: false,
                 }],
                 phase: self.phase,
-                blend_seconds: 0.2,
+                blend_seconds: shot.blend_seconds,
                 root_motion: Some(RootMotionRequest {
                     clip: shot.clip.clone(),
                     from: shot.previous_u,

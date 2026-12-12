@@ -1488,7 +1488,7 @@ mod tests {
         let sun = vec3(-0.44, 0.5, -0.75).normalize();
         let mut adapter = CharacterAdapter::from_asset_reports(&body, &clips, sun);
         assert_eq!(adapter.source_label(), "glb-walk");
-        let mut previous = None;
+        let mut previous: Option<super::CharacterPose> = None;
         let mut maximum = 0.0_f32;
         let mut maximum_frame = 0;
         let mut maximum_label = String::new();
@@ -1534,6 +1534,108 @@ mod tests {
         assert!(
             maximum < 0.5,
             "pose changed by {maximum:.4} at frame {maximum_frame} ({maximum_label})"
+        );
+    }
+
+    #[test]
+    fn loco_label_boundary_oscillation_does_not_freeze_the_pose() {
+        let body = AssetReport::load_default(None);
+        let clips = AssetReport::load_clips(None);
+        let sun = vec3(-0.44, 0.5, -0.75).normalize();
+        let skin_ref = load_skin();
+        let pelvis = skin_ref
+            .joints
+            .iter()
+            .position(|joint| joint.name.to_ascii_lowercase().contains("pelvis"))
+            .expect("pelvis joint");
+        let mut adapter = CharacterAdapter::from_asset_reports(&body, &clips, sun);
+        let mut ground_z = 0.0_f32;
+        let mut previous: Option<super::CharacterPose> = None;
+        let mut label_changes = 0usize;
+        let mut previous_label = String::new();
+        let mut pelvis_steps: Vec<f32> = Vec::new();
+        for frame in 0..360 {
+            let dt = 1.0 / 60.0;
+            // Alternate across the Walk/Run label boundary (5.4 = RUN_SPEED + 0.1)
+            // every frame: the label flips constantly, the pose must not freeze.
+            let speed = if frame % 2 == 0 { 5.3 } else { 5.5 };
+            let input = AnimationInput {
+                dt,
+                speed,
+                velocity: vec3(0.0, 0.0, speed),
+                walking: false,
+                intent_magnitude: 1.0,
+                intent_yaw: Some(0.0),
+                ground_point: vec3(0.0, 0.0, ground_z),
+                ..AnimationInput::default()
+            };
+            ground_z += speed * dt;
+            adapter.update(input);
+            if adapter.animation_state() != previous_label {
+                label_changes += 1;
+                previous_label = adapter.animation_state().to_owned();
+            }
+            let sampled = if frame > 60 { adapter.pose() } else { None };
+            if let (Some(old), Some(current)) = (&previous, sampled) {
+                pelvis_steps.push(
+                    (current.globals[pelvis].transform_point3(Vec3::ZERO)
+                        - old.globals[pelvis].transform_point3(Vec3::ZERO))
+                    .length(),
+                );
+            }
+            previous = adapter.pose().cloned();
+        }
+        assert!(
+            label_changes > 100,
+            "scenario must flip labels: {label_changes}"
+        );
+        pelvis_steps.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let median = pelvis_steps[pelvis_steps.len() / 2];
+        assert!(
+            median > 0.002,
+            "pelvis froze under label oscillation: median step {median:.4} m"
+        );
+    }
+
+    #[test]
+    fn idle_extra_entry_has_no_hand_pop() {
+        let body = AssetReport::load_default(None);
+        let clips = AssetReport::load_clips(None);
+        let sun = vec3(-0.44, 0.5, -0.75).normalize();
+        let skin_ref = load_skin();
+        let wrist = skin_ref
+            .joints
+            .iter()
+            .position(|joint| joint.name.to_ascii_lowercase().contains("hand_r"))
+            .expect("right hand joint");
+        let mut adapter = CharacterAdapter::from_asset_reports(&body, &clips, sun);
+        let mut previous: Option<super::CharacterPose> = None;
+        let mut worst = 0.0_f32;
+        let mut worst_frame = 0usize;
+        for frame in 0..640 {
+            let input = AnimationInput {
+                dt: 1.0 / 60.0,
+                ..AnimationInput::default()
+            };
+            adapter.update(input);
+            if let (Some(old), Some(current)) = (&previous, adapter.pose()) {
+                // Idle_LookAround starts at 9 s (frame 540); the entry blend
+                // runs for the following second.
+                if (535..=600).contains(&frame) {
+                    let delta = (current.globals[wrist].transform_point3(Vec3::ZERO)
+                        - old.globals[wrist].transform_point3(Vec3::ZERO))
+                    .length();
+                    if delta > worst {
+                        worst = delta;
+                        worst_frame = frame;
+                    }
+                }
+            }
+            previous = adapter.pose().cloned();
+        }
+        assert!(
+            worst < 0.02,
+            "hand popped by {worst:.4} m at frame {worst_frame} entering Idle_LookAround"
         );
     }
 }

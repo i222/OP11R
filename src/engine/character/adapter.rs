@@ -39,6 +39,7 @@ pub struct CharacterAdapter {
     visual_heading_offset: f32,
     previous_root_clip: Option<String>,
     previous_frame_label: String,
+    blend_snapshot: Option<CharacterPose>,
     blend_elapsed: f32,
 }
 
@@ -109,7 +110,8 @@ impl CharacterAdapter {
             visual_root_offset: Vec3::ZERO,
             visual_heading_offset: 0.0,
             previous_root_clip: None,
-            previous_frame_label: "Idle".to_owned(),
+            previous_frame_label: String::new(),
+            blend_snapshot: None,
             blend_elapsed: 0.0,
         }
     }
@@ -144,12 +146,6 @@ impl CharacterAdapter {
         let previous_pose = self.pose.take();
         self.pose = self.skinned_mesh.as_ref().map(|skin| {
             let pose = skin.evaluate_pose(input, &self.frame, &mut self.foot_locks);
-            if self.previous_frame_label == self.frame.label {
-                self.blend_elapsed += input.dt.max(0.0);
-            } else {
-                self.previous_frame_label = self.frame.label.clone();
-                self.blend_elapsed = 0.0;
-            }
             if let Some(request) = &self.frame.root_motion {
                 if self.previous_root_clip.as_deref() != Some(request.clip.as_str()) {
                     self.visual_root_offset = Vec3::ZERO;
@@ -165,14 +161,30 @@ impl CharacterAdapter {
                     .lerp(Vec3::ZERO, (input.dt * 8.0).clamp(0.0, 1.0));
                 self.visual_heading_offset *= 1.0 - (input.dt * 8.0).clamp(0.0, 1.0);
             }
-            let amount = if self.frame.blend_seconds > 0.0 {
-                (self.blend_elapsed / self.frame.blend_seconds).clamp(0.0, 1.0)
-            } else {
-                1.0
+            // Crossfade from a snapshot taken at the transition. A new label
+            // arriving mid-blend does not restart the ramp: locomotion labels
+            // can flip every frame when the speed hovers on a band boundary,
+            // and restarting would re-anchor the pose to itself and freeze it.
+            if self.previous_frame_label != self.frame.label {
+                self.previous_frame_label = self.frame.label.clone();
+                if self.blend_snapshot.is_none() {
+                    self.blend_snapshot = previous_pose.clone();
+                    self.blend_elapsed = 0.0;
+                }
+            }
+            self.blend_elapsed += input.dt.max(0.0);
+            let amount = match (&self.blend_snapshot, self.frame.blend_seconds) {
+                (Some(_), seconds) if seconds > 0.0 => {
+                    (self.blend_elapsed / seconds).clamp(0.0, 1.0)
+                }
+                _ => 1.0,
             };
-            previous_pose
+            if amount >= 1.0 {
+                self.blend_snapshot = None;
+            }
+            self.blend_snapshot
                 .as_ref()
-                .map(|previous| pose.blend_from(previous, amount))
+                .map(|snapshot| pose.blend_from(snapshot, amount))
                 .unwrap_or(pose)
         });
     }
