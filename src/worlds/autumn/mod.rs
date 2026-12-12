@@ -699,4 +699,39 @@ mod tests {
             "trunk faces need horizontal normals for the bark underpainting"
         );
     }
+
+    #[test]
+    fn birch_trunk_mesh_is_pale_while_other_species_keep_brown_bark() {
+        let (planted, grown) = forest_grow::reference_wood();
+        let birch = planted
+            .iter()
+            .position(|tree| tree.species == tree::TreeSpecies::Birch)
+            .expect("the reference wood has birch stands");
+        let beech = planted
+            .iter()
+            .position(|tree| tree.species == tree::TreeSpecies::Beech)
+            .expect("the reference wood has beeches");
+
+        let (birch_vertices, _) =
+            tree::vertices_from_layouts_with_ranges(&grown.trees[birch..=birch]);
+        assert!(!birch_vertices.is_empty());
+        assert!(
+            birch_vertices
+                .iter()
+                .all(|vertex| vertex.color.iter().all(|channel| *channel > 0.6)),
+            "birch trunk mesh must be paper-pale, got {:?}",
+            birch_vertices.first().map(|vertex| vertex.color)
+        );
+
+        let (beech_vertices, _) =
+            tree::vertices_from_layouts_with_ranges(&grown.trees[beech..=beech]);
+        assert!(!beech_vertices.is_empty());
+        assert!(
+            beech_vertices
+                .iter()
+                .all(|vertex| vertex.color[0] > vertex.color[2] && vertex.color[0] < 0.6),
+            "beech trunk mesh keeps the brown palette, got {:?}",
+            beech_vertices.first().map(|vertex| vertex.color)
+        );
+    }
 }

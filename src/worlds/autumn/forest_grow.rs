@@ -427,6 +427,7 @@ fn grow_tree(rand: &mut ReferenceRng, marks: &mut Marks, tree: &PlantedTree) -> 
         TreeGeometryDetail::Far
     };
     TreeLayout {
+        species: tree.species,
         geometry_detail: detail,
         branches,
         clusters: Vec::new(),

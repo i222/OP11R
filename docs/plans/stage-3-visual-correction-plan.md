@@ -37,6 +37,11 @@ Reference screens used below:
 
 ## C1 — Birches are planted but do not read as birches (priority 1)
 
+Status: implemented 12 Dec 2026 (step 1 of the fix; step 2 confirmed the
+dump carries no trunk geometry, so bark marks stay untouched and golden
+tests stay green). Birch trunk meshes now use a pale palette by species;
+the user's by-eye check in a birch stand is still open.
+
 **Original.** `birches.PNG`: trunks are paper-white with sporadic wide black
 horizontal scars; `birch-tops.PNG`: the same white stems run through the
 crowns. In `gameplay-screenshot.PNG` white trunks punctuate the hazy

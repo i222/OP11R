@@ -11,6 +11,16 @@ const BARK_COLORS: [[f32; 3]; 4] = [
     [0.34, 0.14, 0.04],
 ];
 
+/// Birch trunks are paper-pale (see `tmp/original-screens/birches.PNG`): the
+/// brown palette above made every species read as beech. The black scars are
+/// bark dabs; this is only the mesh colour underneath them.
+const BIRCH_BARK_COLORS: [[f32; 3]; 4] = [
+    [0.86, 0.84, 0.78],
+    [0.76, 0.74, 0.69],
+    [0.68, 0.66, 0.63],
+    [0.81, 0.79, 0.73],
+];
+
 const LEAF_COLORS: [[f32; 3]; 6] = [
     [0.30, 0.105, 0.025],
     [0.50, 0.18, 0.030],
@@ -165,6 +175,7 @@ pub struct LeafCluster {
 }
 
 pub struct TreeLayout {
+    pub species: TreeSpecies,
     pub geometry_detail: TreeGeometryDetail,
     pub branches: Vec<BranchPath>,
     pub clusters: Vec<LeafCluster>,
@@ -350,6 +361,8 @@ pub fn layout_for(surface: &SurfaceRaster, instance: TreeInstance) -> TreeLayout
     }
 
     TreeLayout {
+        // The authored Stage 1 trees carry the brown bark palette.
+        species: TreeSpecies::Beech,
         geometry_detail: instance.geometry_detail,
         branches,
         clusters,
@@ -386,13 +399,12 @@ pub fn vertices_from_layouts_with_ranges(
             } else {
                 layout.geometry_detail.branch_sides().max(3)
             };
-            push_tube(
-                &mut vertices,
-                &branch.points,
-                &branch.radii,
-                &BARK_COLORS,
-                sides,
-            );
+            let colors = if layout.species == TreeSpecies::Birch {
+                &BIRCH_BARK_COLORS
+            } else {
+                &BARK_COLORS
+            };
+            push_tube(&mut vertices, &branch.points, &branch.radii, colors, sides);
         }
         // Reference forest renders leaf masses as dabs. Keep the authored
         // Stage 1 mesh unchanged, but do not let Stage 2's large polygonal
