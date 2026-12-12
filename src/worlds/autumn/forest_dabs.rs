@@ -199,7 +199,7 @@ fn leaf_dab(mark: &LeafMark, sun: Vec3) -> Dab {
 
     let (colour, secondary) = if mark.core {
         // the dark of the inside of a lobe, laid first
-        let core = (LEAF_SHADE[family] * 0.6).lerp(Vec3::new(0.12, 0.1, 0.17), 0.3);
+        let core = (LEAF_SHADE[family] * 0.55).lerp(Vec3::new(0.1, 0.08, 0.15), 0.42);
         let colour = jitter(core, Vec3::new(r[1], r[2], r[3]), 0.3);
         let secondary = jitter(colour * 1.16, Vec3::new(q[2], q[0], q[1]), 0.7);
         (colour, secondary)
@@ -227,7 +227,12 @@ fn leaf_dab(mark: &LeafMark, sun: Vec3) -> Dab {
         )
     };
 
-    let size = mark.size as f32;
+    // Crown volume fill (stage-3 correction C3): the growth stream places
+    // touches on a shell at 0.72-1.12 lobe radii and the golden dump pins
+    // those marks exactly, so the fill happens here at conversion. Core
+    // dabs grow into dark interior masses; plain touches grow slightly and
+    // pull inward (below), closing sky holes without new dabs.
+    let size = mark.size as f32 * if mark.core { 1.55 } else { 1.1 };
     // Elongated leaf touches (about 2.6:1), as in the reference canopy
     // (`tmp/original-screens/forest-top.PNG`); cores stay round dark masses.
     let ratio = if mark.core { 1.2 } else { 2.15 + 0.9 * q[2] };
@@ -272,8 +277,17 @@ fn leaf_dab(mark: &LeafMark, sun: Vec3) -> Dab {
         )
     };
 
+    let position = if mark.core {
+        mark.position.as_vec3()
+    } else {
+        // Leaf normals point outward from lobe and crown, so stepping
+        // against the normal distributes the shell through the volume
+        // (roughly 0.15-0.45 lobe radii, varying per leaf via the seed hash).
+        mark.position.as_vec3() - normal * (mark.size as f32 * (0.55 + 0.75 * q[3]))
+    };
+
     Dab {
-        position: mark.position.as_vec3(),
+        position,
         direction,
         size: Vec2::new(size, size * ratio),
         color: colour,
@@ -503,6 +517,56 @@ mod tests {
             "leaf ratio should average about 2.6, got {mean_ratio:.3}"
         );
     }
+    #[test]
+    fn crown_leaves_fill_the_volume_and_cores_read_as_dark_mass() {
+        let sun = AutumnWorldBuilder::sun();
+        let mut pulls = Vec::new();
+        for index in 0..64 {
+            let azimuth = index as f32 * 2.399963;
+            let y = 1.0 - (index as f32 + 0.5) / 64.0 * 2.0;
+            let ring = (1.0 - y * y).max(0.0).sqrt();
+            let normal = glam::Vec3::new(azimuth.cos() * ring, y, azimuth.sin() * ring);
+            let mark = LeafMark {
+                position: glam::DVec3::new(0.0, 5.0, 0.0),
+                normal: normal.as_dvec3(),
+                seed: (index as f64 * 0.618_033_988_75).fract(),
+                size: 0.5,
+                family: (index % 5) as u8,
+                core: false,
+            };
+            let dab = leaf_dab(&mark, sun);
+            let offset = dab.position - mark.position.as_vec3();
+            // every touch steps inward against its outward normal
+            assert!(
+                offset.dot(-normal) > 0.2,
+                "leaf {index} should pull inside its shell, offset {offset}"
+            );
+            pulls.push(offset.length());
+        }
+        let min_pull = pulls.iter().cloned().fold(f32::INFINITY, f32::min);
+        let max_pull = pulls.iter().cloned().fold(0.0_f32, f32::max);
+        assert!(
+            max_pull > min_pull * 1.4,
+            "pull should vary per leaf: min {min_pull}, max {max_pull}"
+        );
+
+        let core_mark = LeafMark {
+            position: glam::DVec3::new(0.0, 5.0, 0.0),
+            normal: glam::Vec3::new(0.0, -1.0, 0.0).as_dvec3(),
+            seed: 0.37,
+            size: 1.0,
+            family: 0,
+            core: true,
+        };
+        let core_dab = leaf_dab(&core_mark, sun);
+        assert!(
+            core_dab.size.x > 1.4,
+            "core dab should be enlarged past its mark size, got {}",
+            core_dab.size.x
+        );
+        assert_eq!(core_dab.position, core_mark.position.as_vec3());
+    }
+
     #[test]
     fn understorey_stem_dabs_are_dark_lines_not_mossy_bark() {
         let sun = AutumnWorldBuilder::sun();

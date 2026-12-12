@@ -115,6 +115,16 @@ captures), and close up they are blunt chips, not leaves.
 
 ## C3 — Crowns: hollow shells instead of filled volumes
 
+Status: implemented 13 Dec 2026, within golden limits. The dump pins
+`LEAF_POSITION_SUMS`, `LEAF_SIZE_SUM` and the first leaves exactly, so the
+growth stream (`reach 0.72–1.12`) stays; the fill happens at dab conversion
+in `leaf_dab`: plain touches pull inward against their outward normal by
+0.55–1.3× their size (seed-hash `q[3]`, roughly 0.15–0.45 lobe radii) and
+grow ×1.1, core dabs grow ×1.55 and darken so the interior reads as mass.
+Counts, lobe proxies and marks are unchanged; golden tests green. The
+64×100 px near-tier clamp (plan step 3) is left for the manual FPS pass.
+By-eye check upward/eye-level vs `forest-top.PNG` still open.
+
 **Original.** `forest-top.PNG`: crowns are dense masses — dark interiors,
 lit outer rims, few sky holes. `gameplay-screenshot2.PNG`: canopy closes
 over the clearing edges with saturated reds/golds.
