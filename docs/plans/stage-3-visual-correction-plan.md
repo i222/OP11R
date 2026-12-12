@@ -290,6 +290,15 @@ with `--capture-after` plus idle/profile poses; by-eye pass (D8).
 
 ## C8 — Trunk impasto: flat mesh + sparse marks vs long vertical strokes
 
+Status: implemented 13 Dec 2026. Non-birch trunk strokes now span
+1.8–4.4 m (was 1.0–2.5), limb marks 2.5 m and twigs 2.3–4.6 m (`along` is
+outside the golden sums and the RNG draw count is unchanged). At dab
+conversion trunk strokes render ×1.3 wider than their marks (stems keep
+mark width), and the `paint3` lighting curve steepened from
+`dot*1.2+0.25` to `dot*1.7+0.08` so one warm lit stripe stands against
+near-black violet-brown shade. Birch banding untouched. Golden tests
+green; by-eye check vs the `bushes-and-a-view.PNG` foreground trunk open.
+
 **Original.** `bushes-and-a-view.PNG` (foreground trunk) and `birches.PNG`:
 bark is built from long vertical brush strokes; one warm lit stripe, the
 rest near-black violet-brown.

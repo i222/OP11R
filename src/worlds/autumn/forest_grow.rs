@@ -275,7 +275,9 @@ fn grow_tree(rand: &mut ReferenceRng, marks: &mut Marks, tree: &PlantedTree) -> 
                 }
                 let seed = rand.draw() * 1000.0;
                 let across = if twig { 0.09 } else { limb_radii[seg] * 2.4 };
-                let along = if twig { 1.7 + rand.draw() * 1.5 } else { 1.6 };
+                // long strokes along limbs and twigs (C8); `along` is
+                // outside the golden sums, the draw count is unchanged
+                let along = if twig { 2.3 + rand.draw() * 2.3 } else { 2.5 };
                 marks.bark.push(BarkMark {
                     position: at,
                     direction,
@@ -409,7 +411,8 @@ fn grow_tree(rand: &mut ReferenceRng, marks: &mut Marks, tree: &PlantedTree) -> 
         let along = (if birch {
             0.5_f64.min(r * 2.3)
         } else {
-            1.0 + rand.draw() * 1.5
+            // C8: few-metre vertical strokes instead of short patches
+            1.8 + rand.draw() * 2.6
         }) * if some { 1.6 } else { 1.0 };
         marks.bark.push(BarkMark {
             position: DVec3::new(centre.x + nx * r, centre.y, centre.z + nz * r),
@@ -721,6 +724,26 @@ mod tests {
             "{actual} vs {expected}"
         );
     }
+    #[test]
+    fn trunk_strokes_run_for_metres_not_patches() {
+        let (_, grown) = grown_wood();
+        let strokes: Vec<_> = grown
+            .bark
+            .iter()
+            .filter(|mark| !mark.stem && mark.species != TreeSpecies::Birch)
+            .collect();
+        assert!(!strokes.is_empty());
+        assert!(
+            strokes.iter().all(|mark| mark.along >= 1.8),
+            "every non-birch trunk/limb stroke should span at least 1.8 m"
+        );
+        let mean = strokes.iter().map(|mark| mark.along).sum::<f64>() / strokes.len() as f64;
+        assert!(
+            mean > 2.4,
+            "mean stroke length should be metres, got {mean}"
+        );
+    }
+
     #[test]
     fn understorey_stems_are_flagged_and_long() {
         let (_, grown) = grown_wood();

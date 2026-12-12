@@ -130,8 +130,9 @@ fn bark_dab(mark: &BarkMark, sun: Vec3) -> Dab {
     let r = hash4(mark.seed, SALT_BARK);
     let foot = mark.foot as f32;
 
-    // a trunk is lit as a round thing by a low sun, and from below by the bright leaves on the ground
-    let lit = (normal.dot(sun) * 1.2 + 0.25).clamp(0.0, 1.0);
+    // a trunk is lit as a round thing by a low sun (C8: one warm lit stripe,
+    // the rest near-black violet-brown, as in the reference foreground trunk)
+    let lit = (normal.dot(sun) * 1.7 + 0.08).clamp(0.0, 1.0);
     let mut colour = paint3(
         BARK_LIGHT[kind],
         BARK_MIDDLE[kind],
@@ -176,10 +177,14 @@ fn bark_dab(mark: &BarkMark, sun: Vec3) -> Dab {
         0.6,
     );
 
+    // C8: strokes overlap wider than their marks (the golden across-sum
+    // pins the marks, not the dabs); stems stay thin dark lines.
+    let across = mark.across as f32 * if mark.stem { 1.0 } else { 1.3 };
+
     Dab {
         position: mark.position.as_vec3(),
         direction,
-        size: Vec2::new(mark.across as f32, mark.along as f32),
+        size: Vec2::new(across, mark.along as f32),
         color: colour,
         secondary_color: secondary,
         seed: (mark.seed / 1000.0) as f32,
@@ -565,6 +570,61 @@ mod tests {
             core_dab.size.x
         );
         assert_eq!(core_dab.position, core_mark.position.as_vec3());
+    }
+
+    #[test]
+    fn bark_dabs_are_wide_strokes_with_strong_side_contrast() {
+        let sun = AutumnWorldBuilder::sun();
+        let plain = BarkMark {
+            position: glam::DVec3::new(0.0, 1.0, 0.0),
+            direction: glam::DVec3::new(0.2, 1.0, 0.1),
+            normal: sun.as_dvec3(),
+            foot: 3.0,
+            seed: 0.42,
+            across: 0.2,
+            along: 3.0,
+            species: TreeSpecies::Maple,
+            stem: false,
+        };
+        let dab = bark_dab(&plain, sun);
+        assert!(
+            (dab.size.x - 0.26).abs() < 1e-6,
+            "trunk stroke should render wider than its mark, got {}",
+            dab.size.x
+        );
+        let stem_dab = bark_dab(
+            &BarkMark {
+                stem: true,
+                ..plain
+            },
+            sun,
+        );
+        assert!(
+            (stem_dab.size.x - 0.2).abs() < 1e-6,
+            "stem lines should keep their mark width, got {}",
+            stem_dab.size.x
+        );
+
+        // sun-facing side vs shadow side across seeds: strong contrast
+        let luminance = |normal: glam::Vec3, seed: f64| {
+            let mark = BarkMark {
+                normal: normal.as_dvec3(),
+                seed,
+                ..plain
+            };
+            bark_dab(&mark, sun).color.dot(glam::Vec3::splat(0.3333))
+        };
+        let mut lit_sum = 0.0;
+        let mut shade_sum = 0.0;
+        for index in 0..16 {
+            let seed = index as f64 * 0.37 + 0.11;
+            lit_sum += luminance(sun, seed);
+            shade_sum += luminance(-sun, seed);
+        }
+        assert!(
+            lit_sum > shade_sum * 1.8,
+            "lit stripe should dominate the shade side: {lit_sum} vs {shade_sum}"
+        );
     }
 
     #[test]
