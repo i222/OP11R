@@ -142,6 +142,20 @@ tests unchanged; FPS smoke on Balanced.
 
 ## C4 — Bushes and undergrowth: floating cards instead of stems with leaves
 
+Status: partially implemented 12 Dec 2026, within golden limits. The golden
+dump pins every understorey leaf position, size and family and every stem
+mark's position, across and species — so leaves could not be moved onto
+stems, resized, or made single-hue without breaking the reference sums
+(the 20% foreign-family scatter is the reference's own). What changed:
+stem marks are flagged (`BarkMark::stem`), lengthened (`along` is not
+summed) so they visibly connect ground to cluster, and rendered as dark
+unmossed lines; bush leaves now hang from C2. Verified by
+`understorey_stem_dabs_are_dark_lines_not_mossy_bark` and
+`understorey_stems_are_flagged_and_long`; by-eye check against `bush01.PNG`
+/ `bush02.PNG` still open. If bushes still read as cards on the other
+machine, the remaining lever is leaf *normals*/placement, which needs a
+fresh reference dump decision first.
+
 **Original.** `bush01.PNG`, `bush02.PNG`, `bushes-and-a-view.PNG`,
 `player-in-a-bush.PNG`: each bush is thin dark stems rising from one base,
 carrying large hanging leaves along them; the whole bush is one hue family

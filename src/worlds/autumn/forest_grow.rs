@@ -39,6 +39,9 @@ pub(crate) struct BarkMark {
     pub(crate) across: f64,
     pub(crate) along: f64,
     pub(crate) species: TreeSpecies,
+    /// Understorey stem: rendered as a dark line, never mossy bark. (Not in
+    /// the golden sums, which pin position, across and species kind.)
+    pub(crate) stem: bool,
 }
 
 /// One leaf dab: a touch on a lobe of a crown, or the dark core laid first inside a lobe.
@@ -282,6 +285,7 @@ fn grow_tree(rand: &mut ReferenceRng, marks: &mut Marks, tree: &PlantedTree) -> 
                     across,
                     along,
                     species: tree.species,
+                    stem: false,
                 });
             }
 
@@ -416,6 +420,7 @@ fn grow_tree(rand: &mut ReferenceRng, marks: &mut Marks, tree: &PlantedTree) -> 
             across,
             along,
             species: tree.species,
+            stem: false,
         });
     }
 
@@ -504,8 +509,11 @@ fn grow_understorey(
                 foot: tall * 0.3,
                 seed,
                 across: 0.05,
-                along: tall * 0.75,
+                // Long enough to visibly connect the ground to the cluster;
+                // `along` is not part of the golden sums.
+                along: tall * 1.15,
                 species: TreeSpecies::Maple,
+                stem: true,
             });
         }
     }
@@ -711,6 +719,16 @@ mod tests {
         assert!(
             (actual - expected).abs() <= 1e-9 * expected.abs().max(1.0),
             "{actual} vs {expected}"
+        );
+    }
+    #[test]
+    fn understorey_stems_are_flagged_and_long() {
+        let (_, grown) = grown_wood();
+        let stems: Vec<_> = grown.bark.iter().filter(|mark| mark.stem).collect();
+        assert_eq!(stems.len(), UNDERSTOREY_BARK);
+        assert!(
+            stems.iter().all(|mark| mark.along >= 1.26),
+            "every stem should reach from the ground into its cluster"
         );
     }
 }

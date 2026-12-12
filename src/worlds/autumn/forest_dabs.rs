@@ -139,6 +139,11 @@ fn bark_dab(mark: &BarkMark, sun: Vec3) -> Dab {
         lit,
         r[0],
     );
+    if mark.stem {
+        // Stems read as dark lines against the lit carpet, not as bark:
+        // pull toward the shade tone and skip the moss/lichen brightening below.
+        colour = colour.lerp(BARK_SHADE[kind] * 0.8, 0.55);
+    }
     colour += Vec3::new(0.1, 0.045, 0.0) * (1.0 - lit) * (-foot * 0.45).exp();
 
     let mut direction = mark.direction.as_vec3().normalize_or_zero();
@@ -148,12 +153,17 @@ fn bark_dab(mark: &BarkMark, sun: Vec3) -> Dab {
         if r[1] < 0.16 {
             colour = Vec3::new(0.13, 0.11, 0.15);
         }
-    } else if foot < 2.2 && r[2] < 0.3 * (1.0 - foot / 2.2) + 0.1 * (-normal.dot(sun)).max(0.0) {
+    } else if !mark.stem
+        && foot < 2.2
+        && r[2] < 0.3 * (1.0 - foot / 2.2) + 0.1 * (-normal.dot(sun)).max(0.0)
+    {
         // moss on the cold side, low down
         colour = colour.lerp(Vec3::new(0.34, 0.4, 0.14) * 1.4, 0.8);
     }
     // lichen, and the cold light of the sky on the shaded side
-    if r[3] < 0.1 {
+    if mark.stem {
+        // Stems stay dark (see above).
+    } else if r[3] < 0.1 {
         let luma = colour.dot(Vec3::splat(0.6));
         colour = colour.lerp(Vec3::new(0.56, 0.58, 0.4) * (0.45 + 0.6 * luma), 0.7);
     } else if r[3] > 0.9 && normal.dot(sun) < 0.0 {
@@ -349,13 +359,14 @@ fn keeps(index: usize, salt: u64, density: f32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{SALT_LEAF, generate, hash4, leaf_dab};
+    use super::{SALT_LEAF, bark_dab, generate, hash4, leaf_dab};
     use crate::{
         engine::{contracts::ObjectId, paint::DabLodProfile},
         worlds::autumn::{
             AutumnWorldBuilder,
-            forest_grow::{LeafMark, reference_wood},
+            forest_grow::{BarkMark, LeafMark, reference_wood},
             golden::{BARK_TOTAL, LEAF_TOTAL},
+            tree::TreeSpecies,
         },
     };
     use glam::DVec3;
@@ -490,6 +501,34 @@ mod tests {
         assert!(
             (2.3..=2.9).contains(&mean_ratio),
             "leaf ratio should average about 2.6, got {mean_ratio:.3}"
+        );
+    }
+    #[test]
+    fn understorey_stem_dabs_are_dark_lines_not_mossy_bark() {
+        let sun = AutumnWorldBuilder::sun();
+        let plain = BarkMark {
+            position: glam::DVec3::new(0.0, 1.0, 0.0),
+            direction: glam::DVec3::new(0.2, 1.0, 0.1),
+            normal: glam::DVec3::new(1.0, 0.0, 0.0),
+            foot: 0.5,
+            seed: 0.42,
+            across: 0.05,
+            along: 2.0,
+            species: TreeSpecies::Maple,
+            stem: false,
+        };
+        let stem_mark = BarkMark {
+            stem: true,
+            ..plain
+        };
+        let plain_dab = bark_dab(&plain, sun);
+        let stem_dab = bark_dab(&stem_mark, sun);
+        let luminance = |colour: glam::Vec3| colour.x + colour.y + colour.z;
+        assert!(
+            luminance(stem_dab.color) < luminance(plain_dab.color),
+            "stem dab should be darker than the same mark as bark: {:?} vs {:?}",
+            stem_dab.color,
+            plain_dab.color
         );
     }
 }
