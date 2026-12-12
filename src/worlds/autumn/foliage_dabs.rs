@@ -6,7 +6,7 @@ use super::litter_palette;
 use crate::{
     engine::contracts::layout::WorldLayout,
     engine::contracts::surface::SurfaceRaster,
-    engine::paint::{Dab, DabDynamics, DabLodProfile, DabSemantics},
+    engine::paint::{Dab, DabDynamics, DabLodProfile, DabSemantics, DabSunShadeProfile},
     engine::world::config::scaled_budget,
     engine::world::seed::legacy_mix,
 };
@@ -118,7 +118,9 @@ fn append_ground_leaves(
             semantics: DabSemantics::surface_laid()
                 .with_lod_profile(DabLodProfile::FloorStatic)
                 .with_screen_bounds(Vec2::new(5.0, 9.0), Vec2::new(4_000.0, 4_000.0)),
-            dynamics: DabDynamics::stationary().with_glaze(1.0),
+            dynamics: DabDynamics::stationary()
+                .with_glaze(1.0)
+                .with_sun_shade_profile(DabSunShadeProfile::Floor),
         });
         accepted += 1;
     }
@@ -186,7 +188,9 @@ fn append_grass(dabs: &mut Vec<Dab>, surface: &SurfaceRaster, tree_bases: &[Vec2
             semantics: DabSemantics::surface_laid()
                 .with_lod_profile(DabLodProfile::FloorStatic)
                 .with_screen_bounds(Vec2::new(2.5, 12.0), Vec2::new(60.0, 420.0)),
-            dynamics: DabDynamics::wind(0.68, hash(index + 700, 12), 0.9).with_glaze(1.0),
+            dynamics: DabDynamics::wind(0.68, hash(index + 700, 12), 0.9)
+                .with_glaze(1.0)
+                .with_sun_shade_profile(DabSunShadeProfile::Floor),
         });
         accepted += 1;
     }

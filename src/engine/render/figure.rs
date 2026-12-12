@@ -408,6 +408,9 @@ mod tests {
             "let sun = min(shadow, figure_shadow_visibility(input.figure_shadow_position));",
             "let leaf_shade = vec3<f32>(0.36, 0.3, 0.36);",
             "let kick_shade = vec3<f32>(0.42, 0.3, 0.34);",
+            "dynamic_sun_shade = vec2<f32>(3.0, 1.0);",
+            "let floor_tint = vec3<f32>(0.56, 0.49, 0.45);",
+            "shaded_paint = mix(paint * floor_tint, paint, shadow);",
             "shaded_paint = mix(",
         ] {
             assert!(

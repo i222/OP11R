@@ -420,6 +420,8 @@ fn vs_main(
                 + instance.dynamic.z * (30.0 / 6.28318530718),
         );
         dynamic_sun_shade = vec2<f32>(1.0, 0.72 + 0.28 * turn_over);
+    } else if (instance.sun_shade_profile > 2.5) {
+        dynamic_sun_shade = vec2<f32>(3.0, 1.0);
     } else if (instance.sun_shade_profile > 1.5) {
         let turn_over = sin(
             camera.world.time_dt_wind.x * (5.0 + 6.0 * instance.effects.z)
@@ -557,7 +559,7 @@ fn ring_vs_main(
     output.glaze = 0.0;
     output.gust_pale_back = 0.0;
     output.gust_sun_position = vec4<f32>(0.0);
-    output.dynamic_sun_shade = vec2<f32>(0.0);
+    output.dynamic_sun_shade = vec2<f32>(3.0, 1.0);
     output.world_position = position;
     return output;
 }
@@ -936,7 +938,7 @@ fn floor_ring_vs_main(
     output.world_position = world_position;
     output.gust_pale_back = 0.0;
     output.gust_sun_position = vec4<f32>(0.0);
-    output.dynamic_sun_shade = vec2<f32>(0.0);
+    output.dynamic_sun_shade = vec2<f32>(3.0, 1.0);
     return output;
 }
 
@@ -1172,7 +1174,7 @@ fn floor_growth_vs_main(
     output.world_position = world_position;
     output.gust_pale_back = 0.0;
     output.gust_sun_position = vec4<f32>(0.0);
-    output.dynamic_sun_shade = vec2<f32>(0.0);
+    output.dynamic_sun_shade = vec2<f32>(3.0, 1.0);
     return output;
 }
 
@@ -1215,7 +1217,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let pale_back_strength = input.gust_pale_back * 0.4 * mix(0.5, 1.0, pale_sun);
     paint = mix(paint, vec3<f32>(1.0, 0.92, 0.6), pale_back_strength);
     var shaded_paint: vec3<f32>;
-    if (input.dynamic_sun_shade.x > 0.5) {
+    if (input.dynamic_sun_shade.x > 2.5) {
+        // Floor litter keeps a warm shade floor so strokes stay legible in
+        // shadow instead of crushing to cool near-black (ground.PNG).
+        let floor_tint = vec3<f32>(0.56, 0.49, 0.45);
+        shaded_paint = mix(paint * floor_tint, paint, shadow);
+    } else if (input.dynamic_sun_shade.x > 0.5) {
         let sun = min(shadow, figure_shadow_visibility(input.figure_shadow_position));
         let leaf_shade = vec3<f32>(0.36, 0.3, 0.36);
         let kick_shade = vec3<f32>(0.42, 0.3, 0.34);

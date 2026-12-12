@@ -218,6 +218,14 @@ spikes, easy to miss.
 
 ## C6 — Ground in shade reads near-black; reference shadow is warm and legible
 
+Status: implemented 13 Dec 2026. New `DabSunShadeProfile::Floor` (code 3.0):
+CPU ground litter and grass carry it, and the GPU floor ring/growth vertex
+outputs were switched from profile 0 to `vec2(3.0, 1.0)`. The fragment mixes
+`paint * (0.56, 0.49, 0.45)` to `paint` by the world shadow, so carpet strokes
+keep a warm brown-violet floor in cast shadow. The general cool-shadow branch
+and the leaf/kick dynamic paths are unchanged; litter palettes and golden
+data untouched. By-eye check (`ground.PNG` view, shadows on) still open.
+
 **Original.** `ground.PNG`: shadow patches are warm brown-violet with
 visible strokes; lit carpet is gold. `gameplay-screenshot.PNG`: even the
 shaded foreground keeps orange-brown paint texture.

@@ -49,6 +49,8 @@ pub enum DabSunShadeProfile {
     None,
     FallingLeaf,
     KickParticle,
+    /// Floor litter and growth: warm shade floor instead of the cool crush.
+    Floor,
 }
 
 impl DabSunShadeProfile {
@@ -57,6 +59,7 @@ impl DabSunShadeProfile {
             Self::None => 0.0,
             Self::FallingLeaf => 1.0,
             Self::KickParticle => 2.0,
+            Self::Floor => 3.0,
         }
     }
 }
@@ -142,7 +145,7 @@ pub struct DabDynamics {
     pub amplitude: f32,
     /// Reference hash threshold (`q.x`) for gust-driven foliage pale-back; negative disables it.
     pub gust_pale_back_threshold: f32,
-    /// Reference sun/shade color treatment for falling leaves and kick particles.
+    /// Reference sun/shade color treatment for falling leaves, kick particles and floor litter.
     pub sun_shade_profile: DabSunShadeProfile,
 }
 
@@ -623,6 +626,16 @@ mod tests {
         assert_eq!(layout.attributes[9].format, wgpu::VertexFormat::Float32);
         assert_eq!(layout.attributes[10].offset, 148);
         assert_eq!(layout.attributes[10].format, wgpu::VertexFormat::Float32);
+    }
+
+    #[test]
+    fn floor_sun_shade_profile_reaches_the_instance_buffer() {
+        let mut dab = test_dab();
+        dab.dynamics = DabDynamics::stationary().with_sun_shade_profile(DabSunShadeProfile::Floor);
+
+        let gpu = DabGpu::from_dab(dab);
+
+        assert_eq!(gpu.sun_shade_profile, 3.0);
     }
 
     #[test]
