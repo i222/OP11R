@@ -218,12 +218,37 @@ fn leaf_dab(mark: &LeafMark, sun: Vec3) -> Dab {
     };
 
     let size = mark.size as f32;
-    let ratio = if mark.core { 1.2 } else { 1.5 + 0.5 * q[2] };
+    // Elongated leaf touches (about 2.6:1), as in the reference canopy
+    // (`tmp/original-screens/forest-top.PNG`); cores stay round dark masses.
+    let ratio = if mark.core { 1.2 } else { 2.15 + 0.9 * q[2] };
     let round = normal.cross(Vec3::Y);
-    let direction = if round.length_squared() > 1e-4 {
+    let round = if round.length_squared() > 1e-4 {
         round.normalize()
     } else {
         Vec3::Y
+    };
+    let direction = if mark.core {
+        round
+    } else {
+        // A leaf hangs from its twig: its long axis points outward and down,
+        // scattered by the seed hash (no extra growth draws, so the golden
+        // stream is untouched). Projected into the leaf plane so the dab
+        // shader keeps its orthonormal axes contract.
+        let tangent = if round.length_squared() > 1e-4 && round != Vec3::Y {
+            round
+        } else {
+            Vec3::X
+        };
+        let bitangent = normal.cross(tangent).normalize_or_zero();
+        let hanging = normal * 0.45 - Vec3::Y * 0.8
+            + tangent * (q[0] - 0.5) * 0.9
+            + bitangent * (q[1] - 0.5) * 0.9;
+        let projected = hanging - normal * hanging.dot(normal);
+        if projected.length_squared() > 1e-4 {
+            projected.normalize()
+        } else {
+            round
+        }
     };
     let (profile, dynamics) = if mark.core {
         (
@@ -426,5 +451,45 @@ mod tests {
 
         assert_eq!(dab.semantics.lod_profile, DabLodProfile::FoliageCore);
         assert_eq!(dab.dynamics.gust_pale_back_threshold, -1.0);
+    }
+    #[test]
+    fn foliage_leaves_hang_with_elongated_ratio() {
+        let sun = AutumnWorldBuilder::sun();
+        let mut down_sum = 0.0_f32;
+        let mut ratio_sum = 0.0_f32;
+        let mut count = 0;
+        for index in 0..256 {
+            // Deterministic phyllotaxis normals over the sphere.
+            let azimuth = index as f32 * 2.399963;
+            let y = 1.0 - (index as f32 + 0.5) / 256.0 * 2.0;
+            let ring = (1.0 - y * y).max(0.0).sqrt();
+            let normal = glam::Vec3::new(azimuth.cos() * ring, y, azimuth.sin() * ring);
+            let mark = LeafMark {
+                position: glam::DVec3::new(0.0, 5.0, 0.0),
+                normal: normal.as_dvec3(),
+                seed: (index as f64 * 0.618_033_988_75).fract(),
+                size: 0.5,
+                family: (index % 5) as u8,
+                core: false,
+            };
+            let dab = leaf_dab(&mark, sun);
+            assert!(
+                dab.direction.dot(normal).abs() < 1e-3,
+                "leaf axis must lie in the leaf plane"
+            );
+            down_sum += dab.direction.y;
+            ratio_sum += dab.size.y / dab.size.x;
+            count += 1;
+        }
+        let mean_down = down_sum / count as f32;
+        let mean_ratio = ratio_sum / count as f32;
+        assert!(
+            mean_down < -0.3,
+            "leaf axes should hang downward on average, got mean y {mean_down:.3}"
+        );
+        assert!(
+            (2.3..=2.9).contains(&mean_ratio),
+            "leaf ratio should average about 2.6, got {mean_ratio:.3}"
+        );
     }
 }

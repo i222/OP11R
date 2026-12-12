@@ -79,6 +79,13 @@ are pale. Golden tests stay green (or are regenerated with the dump shown).
 
 ## C2 — Leaf strokes: shape and orientation (prerequisite for C3, C4)
 
+Status: implemented 12 Dec 2026. Non-core leaf dabs now use a 2.15–3.05
+ratio and a hanging long axis (outward-down, scattered by the seed hash,
+projected into the leaf plane) derived in `leaf_dab` — no new growth
+draws, so the golden stream is untouched. Verified by
+`foliage_leaves_hang_with_elongated_ratio`; the by-eye check against
+`birch-tops.PNG` / `forest-top.PNG` is still open.
+
 **Original.** `forest-top.PNG` and `birch-tops.PNG`: leaf dabs are elongated
 pointed ovals, roughly 3:1, pointing outward and downward from twigs in all
 screen directions — from below they radiate and hang, never horizontal
