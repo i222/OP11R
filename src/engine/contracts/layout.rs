@@ -145,8 +145,10 @@ impl VisibilityRange {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ColliderKind {
+    /// The object does not block the wanderer.
     None,
-    Capsule,
+    /// A vertical cylinder that blocks the wanderer and the camera.
+    Cylinder,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -237,7 +239,7 @@ mod tests {
                 7,
                 Vec2::new(5.0, 2.0),
                 WorldTier::Near,
-                ColliderKind::Capsule,
+                ColliderKind::Cylinder,
             ),
             object(11, Vec2::new(-4.0, 8.0), WorldTier::Far, ColliderKind::None),
         ]);
@@ -253,11 +255,11 @@ mod tests {
 
     #[test]
     fn generic_tier_policy_keeps_near_colliders_selective() {
-        let near = object(0, Vec2::ZERO, WorldTier::Near, ColliderKind::Capsule);
+        let near = object(0, Vec2::ZERO, WorldTier::Near, ColliderKind::Cylinder);
         let far = object(1, Vec2::X, WorldTier::Far, ColliderKind::None);
 
         assert!(near.render_layers.contains(super::RenderLayer::DynamicDabs));
-        assert_eq!(near.collider, ColliderKind::Capsule);
+        assert_eq!(near.collider, ColliderKind::Cylinder);
         assert_eq!(far.collider, ColliderKind::None);
         assert_eq!(WorldTier::from_corridor(12.0), WorldTier::Near);
         assert_eq!(WorldTier::from_corridor(48.0), WorldTier::Middle);

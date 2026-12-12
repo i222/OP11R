@@ -1,7 +1,10 @@
 use glam::{Vec2, Vec3};
 
 use crate::{
-    engine::contracts::quality::{QualityPreset, QualitySettings},
+    engine::contracts::{
+        HazeSettings,
+        quality::{QualityPreset, QualitySettings},
+    },
     engine::world::config::{AUTUMN_WORLD_CONFIG, WORLD_CONFIG, WorldConfig},
     engine::world::seed::{GenerationContext, SeedDomain, WorldSeed},
 };
@@ -41,10 +44,6 @@ impl WorldBounds {
             physics_extent: config.physics_extent.min(config.terrain_extent),
             boundary_margin: (config.terrain_extent - config.physics_extent).max(0.0),
         }
-    }
-
-    pub fn contains(self, position: Vec2) -> bool {
-        position.x.abs() <= self.extent && position.y.abs() <= self.extent
     }
 
     pub const fn playable_extent(self) -> f32 {
@@ -107,6 +106,12 @@ impl WorldDefinition {
         self
     }
 
+    /// Overrides this world's haze density without changing its other haze settings.
+    pub fn with_haze_density(mut self, density: f32) -> Self {
+        self.config.haze.density = density.max(0.0);
+        self
+    }
+
     pub const fn bounds(self) -> WorldBounds {
         WorldBounds::from_config(self.config)
     }
@@ -114,9 +119,12 @@ impl WorldDefinition {
     pub fn spawn(self) -> SpawnPoint {
         let z = self.config.player_start_z;
         SpawnPoint {
-            x: self.path_center_x(z),
+            x: self
+                .config
+                .player_start_x
+                .unwrap_or_else(|| self.path_center_x(z)),
             z,
-            heading_yaw: 0.0,
+            heading_yaw: self.config.player_start_heading,
         }
     }
 
@@ -172,7 +180,7 @@ mod tests {
     use glam::Vec2;
 
     use super::{SceneId, WorldDefinition};
-    use crate::engine::contracts::quality::QualityPreset;
+    use crate::engine::contracts::{HazeSettings, quality::QualityPreset};
 
     #[test]
     fn stage1_definition_preserves_current_spawn_and_bounds() {
@@ -183,12 +191,13 @@ mod tests {
         assert_eq!(definition.seed.value(), 42);
         assert_eq!(definition.bounds().extent, 48.0);
         assert_eq!(definition.bounds().playable_extent(), 47.2);
-        assert!(definition.bounds().contains(Vec2::new(spawn.x, spawn.z)));
+        let extent = definition.bounds().extent;
+        assert!(spawn.x.abs() <= extent && spawn.z.abs() <= extent);
         assert_eq!(spawn.z, -24.0);
     }
 
     #[test]
-    fn stage2_definition_expands_render_field_without_moving_compatibility_spawn() {
+    fn stage2_definition_expands_render_field_and_spawns_at_reference_start() {
         let definition = WorldDefinition::autumn_stage2();
         let spawn = definition.spawn();
 
@@ -196,8 +205,12 @@ mod tests {
         assert_eq!(definition.bounds().playable_extent(), 192.0);
         assert_eq!(definition.config.terrain_cells, 256);
         assert_eq!(definition.config.content_extent, 150.0);
-        assert_eq!(spawn.z, -24.0);
-        assert!(definition.bounds().contains(Vec2::new(spawn.x, spawn.z)));
+        // Reference START (0, 78), facing −z toward the clearing (yaw π).
+        assert_eq!(spawn.x, 0.0);
+        assert_eq!(spawn.z, 78.0);
+        assert!((spawn.heading_yaw - std::f32::consts::PI).abs() < 1e-6);
+        let extent = definition.bounds().extent;
+        assert!(spawn.x.abs() <= extent && spawn.z.abs() <= extent);
     }
 
     #[test]
@@ -215,5 +228,25 @@ mod tests {
         assert!(low.config.surface_resolution < high.config.surface_resolution);
         assert!(low.config.dab_density < high.config.dab_density);
         assert!(low.config.forest_density < high.config.forest_density);
+    }
+
+    #[test]
+    fn haze_density_override_preserves_the_world_haze_profile() {
+        let definition = WorldDefinition::autumn_stage2();
+        let reference = definition.with_haze_density(HazeSettings::REFERENCE_DENSITY);
+
+        assert_eq!(
+            definition.config.haze.density,
+            HazeSettings::DEFAULT_DENSITY
+        );
+        assert_eq!(
+            reference.config.haze.density,
+            HazeSettings::REFERENCE_DENSITY
+        );
+        assert_eq!(reference.config.haze.color, definition.config.haze.color);
+        assert_eq!(
+            reference.config.haze.start_distance,
+            definition.config.haze.start_distance
+        );
     }
 }

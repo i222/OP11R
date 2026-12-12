@@ -178,6 +178,7 @@ impl WorldRuntime {
         &self.ring_set
     }
 
+    #[cfg(test)]
     pub fn ground_ring_cells(&self) -> &[crate::engine::runtime::ground_ring::RingCellGpu] {
         &self.combined_ring_cells
     }

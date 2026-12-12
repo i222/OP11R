@@ -1,10 +1,10 @@
 # Stage 2: camera-driven floor and ring slice
 
-Статус: Slice A/B и реализация Slice C завершены; native screenshot/frame-time
-checkpoint остаётся отдельной ручной приёмкой. Quality gates и release build
-проходят. Static floor сохраняется как дальний compatibility layer, а
-camera-near interval уступает ring representatives через отдельный shader LOD
-profile.
+Статус: Slice A/B/C завершены. В M4 carpet и growth переведены на отдельные
+процедурные WGSL draws с reference-параметрами. Старые CPU ring representatives
+больше не отправляются в GPU; static floor сохраняется как дальний compatibility
+layer. Native screenshot/frame-time сравнение Low/Balanced остаётся отдельной
+ручной приёмкой.
 
 Forest object Near/Middle/Far LOD и foliage dab fade не являются частью
 `RingSet`: ring representatives остаются cell-owned и camera-following, а
@@ -32,10 +32,10 @@ undergrowth и дальние representatives меняют плотность в
 - [x] Ring policy получает predictable levels/cells-per-side от
   `floor_density`: Low уменьшает topology, Balanced сохраняет baseline, High
   расширяет coverage.
-- [x] `RingLayer::Carpet` и `RingLayer::Undergrowth` используют общий
-  `RingSet` contract с независимыми deterministic representatives.
-- [x] `RingCellGpu.representative.w` хранит layer identity; carpet и
-  undergrowth загружаются одним runtime-owned combined buffer.
+- [x] Carpet и growth используют отдельные GPU ring specs и WGSL entry points;
+  quality density выбирает стабильное подмножество инстансов.
+- [x] Старый CPU `RingSet` остаётся для diagnostics/tests, но его combined
+  `RingCellGpu` representatives больше не передаются в renderer.
 - [x] Path exclusion, world-space anchors, growth/lod refresh и deterministic
   tests сохранены для обоих слоёв.
 - [x] Static `TreeFloor`/`Foliage`/`Undergrowth`/`Flowers` dabs получают
@@ -53,8 +53,7 @@ undergrowth и дальние representatives меняют плотность в
 Входит:
 
 - отдельные ring policies для carpet и undergrowth;
-- единый CPU `FloorRenderPacket`/combined ring upload без повторной генерации
-  world coordinates;
+- отдельные GPU policies для carpet и growth без camera-driven CPU dab arrays;
 - path/clearing/tree exclusion для каждого ring layer;
 - quality-aware static floor budget;
 - diagnostics по static floor и ring layer counts;
@@ -127,6 +126,6 @@ cargo run --release -- --no-setup --quality low --resolution 800x500
 ```
 
 Ручной checkpoint на старой GPU: Low → Balanced с одинаковой камерой,
-screenshots до/после, runtime report с `static_floor`, `ring_carpet`,
-`ring_undergrowth`, FPS и frame time.
+screenshots до/после, runtime report с `static_floor`, procedural carpet/growth
+slot counts, CPU ring diagnostics, FPS и frame time.
 

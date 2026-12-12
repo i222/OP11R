@@ -43,6 +43,24 @@ impl DabLodProfile {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum DabSunShadeProfile {
+    #[default]
+    None,
+    FallingLeaf,
+    KickParticle,
+}
+
+impl DabSunShadeProfile {
+    pub const fn code(self) -> f32 {
+        match self {
+            Self::None => 0.0,
+            Self::FallingLeaf => 1.0,
+            Self::KickParticle => 2.0,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DabSemantics {
     pub orientation: DabOrientation,
@@ -112,7 +130,7 @@ impl DabSemantics {
 /// Static placement remains the default. The values are deliberately small
 /// data-only parameters so the renderer can animate foliage without
 /// regenerating world layout or moving CPU-owned static dabs.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DabDynamics {
     /// Strength of the shared world wind response.
     pub wind: f32,
@@ -122,6 +140,16 @@ pub struct DabDynamics {
     pub phase: f32,
     /// Scene-defined amplitude multiplier for procedural motion.
     pub amplitude: f32,
+    /// Reference hash threshold (`q.x`) for gust-driven foliage pale-back; negative disables it.
+    pub gust_pale_back_threshold: f32,
+    /// Reference sun/shade color treatment for falling leaves and kick particles.
+    pub sun_shade_profile: DabSunShadeProfile,
+}
+
+impl Default for DabDynamics {
+    fn default() -> Self {
+        Self::stationary()
+    }
 }
 
 impl DabDynamics {
@@ -131,6 +159,8 @@ impl DabDynamics {
             glaze: 0.0,
             phase: 0.0,
             amplitude: 0.0,
+            gust_pale_back_threshold: -1.0,
+            sun_shade_profile: DabSunShadeProfile::None,
         }
     }
 
@@ -140,7 +170,24 @@ impl DabDynamics {
             glaze: 0.0,
             phase,
             amplitude,
+            gust_pale_back_threshold: -1.0,
+            sun_shade_profile: DabSunShadeProfile::None,
         }
+    }
+
+    pub const fn with_gust_pale_back_threshold(mut self, threshold: f32) -> Self {
+        self.gust_pale_back_threshold = threshold;
+        self
+    }
+
+    pub const fn with_phase(mut self, phase: f32) -> Self {
+        self.phase = phase;
+        self
+    }
+
+    pub const fn with_sun_shade_profile(mut self, profile: DabSunShadeProfile) -> Self {
+        self.sun_shade_profile = profile;
+        self
     }
 
     pub const fn with_glaze(mut self, glaze: f32) -> Self {
@@ -176,6 +223,8 @@ pub struct DabGpu {
     pub effects: [f32; 4],
     pub screen_limits: [f32; 4],
     pub dynamic: [f32; 4],
+    pub gust_pale_back_threshold: f32,
+    pub sun_shade_profile: f32,
 }
 
 impl DabGpu {
@@ -225,11 +274,13 @@ impl DabGpu {
                 dab.dynamics.phase,
                 dab.dynamics.amplitude,
             ],
+            gust_pale_back_threshold: dab.dynamics.gust_pale_back_threshold,
+            sun_shade_profile: dab.dynamics.sun_shade_profile.code(),
         }
     }
 
     pub fn layout<'a>() -> wgpu::VertexBufferLayout<'a> {
-        const ATTRIBUTES: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
+        const ATTRIBUTES: [wgpu::VertexAttribute; 11] = wgpu::vertex_attr_array![
             0 => Float32x4,
             1 => Float32x4,
             2 => Float32x4,
@@ -238,7 +289,9 @@ impl DabGpu {
             5 => Float32x4,
             6 => Float32x4,
             7 => Float32x4,
-            8 => Float32x4
+            8 => Float32x4,
+            9 => Float32,
+            10 => Float32
         ];
 
         wgpu::VertexBufferLayout {
@@ -468,7 +521,7 @@ impl DabBatch {
 mod tests {
     use super::{
         Dab, DabAppendReport, DabBatch, DabDynamics, DabGpu, DabLodProfile, DabSemantics,
-        quantize_brush_cell,
+        DabSunShadeProfile, quantize_brush_cell,
     };
     use crate::engine::world::WorldDefinition;
 
@@ -516,6 +569,8 @@ mod tests {
         assert_eq!(gpu.effects, [0.0, 0.0, 0.0, 0.0]);
         assert_eq!(gpu.screen_limits, [1.5, 4_000.0, 1.5, 4_000.0]);
         assert_eq!(gpu.dynamic, [0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(gpu.gust_pale_back_threshold, -1.0);
+        assert_eq!(gpu.sun_shade_profile, 0.0);
     }
 
     #[test]
@@ -550,6 +605,37 @@ mod tests {
         assert_eq!(gpu.screen_limits, [4.0, 120.0, 8.0, 240.0]);
         assert_eq!(gpu.secondary_color[3], 1.0);
         assert_eq!(gpu.dynamic, [0.8, 1.0, 1.25, 0.6]);
+    }
+
+    #[test]
+    fn foliage_gust_pale_back_threshold_reaches_the_instance_buffer() {
+        let mut dab = test_dab();
+        dab.semantics = DabSemantics::camera_facing().with_lod_profile(DabLodProfile::Foliage);
+        dab.dynamics = DabDynamics::wind(0.9, 0.4, 1.0).with_gust_pale_back_threshold(0.37);
+
+        let gpu = DabGpu::from_dab(dab);
+        let layout = DabGpu::layout();
+
+        assert_eq!(gpu.effects[3], 1.0);
+        assert_eq!(gpu.gust_pale_back_threshold, 0.37);
+        assert_eq!(layout.array_stride, std::mem::size_of::<DabGpu>() as u64);
+        assert_eq!(layout.attributes[9].offset, 144);
+        assert_eq!(layout.attributes[9].format, wgpu::VertexFormat::Float32);
+        assert_eq!(layout.attributes[10].offset, 148);
+        assert_eq!(layout.attributes[10].format, wgpu::VertexFormat::Float32);
+    }
+
+    #[test]
+    fn dynamic_dab_sun_shade_profile_reaches_the_instance_buffer() {
+        let mut dab = test_dab();
+        dab.dynamics = DabDynamics::stationary()
+            .with_phase(0.73)
+            .with_sun_shade_profile(DabSunShadeProfile::KickParticle);
+
+        let gpu = DabGpu::from_dab(dab);
+
+        assert_eq!(gpu.dynamic[2], 0.73);
+        assert_eq!(gpu.sun_shade_profile, 2.0);
     }
 
     #[test]

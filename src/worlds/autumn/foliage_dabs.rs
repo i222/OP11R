@@ -2,6 +2,7 @@
 
 use glam::{Vec2, Vec3};
 
+use super::litter_palette;
 use crate::{
     engine::contracts::layout::WorldLayout,
     engine::contracts::surface::SurfaceRaster,
@@ -15,15 +16,6 @@ const GRASS_DAB_TARGET: usize = 45_000;
 const PATH_GAP: f32 = 0.65;
 const TREE_GAP: f32 = 1.35;
 
-const GROUND_LEAF_PALETTE: [Vec3; 6] = [
-    Vec3::new(0.30, 0.20, 0.045),
-    Vec3::new(0.46, 0.22, 0.035),
-    Vec3::new(0.64, 0.30, 0.035),
-    Vec3::new(0.78, 0.43, 0.055),
-    Vec3::new(0.88, 0.58, 0.090),
-    Vec3::new(0.34, 0.29, 0.075),
-];
-
 const GRASS_PALETTE: [Vec3; 8] = [
     Vec3::new(0.16, 0.30, 0.09),
     Vec3::new(0.22, 0.39, 0.11),
@@ -35,12 +27,12 @@ const GRASS_PALETTE: [Vec3; 8] = [
     Vec3::new(0.19, 0.25, 0.07),
 ];
 
-pub fn generate(surface: &SurfaceRaster, world_layout: &WorldLayout) -> Vec<Dab> {
+pub fn generate(surface: &SurfaceRaster, world_layout: &WorldLayout, sun: Vec3) -> Vec<Dab> {
     let tree_bases: Vec<Vec2> = world_layout.tree_bases().collect();
     let leaf_target = scaled_budget(LEAF_DAB_TARGET, surface.config().floor_density);
     let grass_target = scaled_budget(GRASS_DAB_TARGET, surface.config().floor_density);
     let mut dabs = Vec::with_capacity(leaf_target + grass_target);
-    append_ground_leaves(&mut dabs, surface, &tree_bases, leaf_target);
+    append_ground_leaves(&mut dabs, surface, &tree_bases, leaf_target, sun);
     append_grass(&mut dabs, surface, &tree_bases, grass_target);
     dabs
 }
@@ -50,6 +42,7 @@ fn append_ground_leaves(
     surface: &SurfaceRaster,
     tree_bases: &[Vec2],
     target: usize,
+    sun: Vec3,
 ) {
     let mut accepted = 0;
     for index in 0..(target * 8) {
@@ -72,9 +65,32 @@ fn append_ground_leaves(
         } else {
             Vec3::X
         };
-        let color = GROUND_LEAF_PALETTE[(hash(index, 8) * GROUND_LEAF_PALETTE.len() as f32)
-            as usize
-            % GROUND_LEAF_PALETTE.len()];
+        // M4 ports the reference's direct-sun term; M5 will add its tree-shadow factor.
+        let lit = (normal.dot(sun) * 2.4).clamp(0.0, 1.0);
+        let kind = (hash(index, 8) * litter_palette::LIGHT.len() as f32) as usize;
+        let other_kind = (hash(index, 14) * litter_palette::LIGHT.len() as f32) as usize;
+        let r = [
+            hash(index, 10),
+            hash(index, 11),
+            hash(index, 12),
+            hash(index, 13),
+        ];
+        let q = [
+            hash(index, 15),
+            hash(index, 16),
+            hash(index, 17),
+            hash(index, 18),
+        ];
+        let color = litter_palette::jitter(
+            litter_palette::paint3(kind, lit, r[0]),
+            Vec3::new(r[3], r[2], r[1]),
+            0.5,
+        );
+        let secondary_color = litter_palette::jitter(
+            litter_palette::paint3(other_kind, lit, q[3]),
+            Vec3::new(q[3], q[2], q[1]),
+            0.5,
+        );
 
         dabs.push(Dab {
             position: Vec3::new(x, surface.height_at(xz), z),
@@ -92,7 +108,7 @@ fn append_ground_leaves(
                 },
             ),
             color,
-            secondary_color: (color * (0.86 + hash(index, 5) * 0.20)).min(Vec3::ONE),
+            secondary_color,
             seed: hash(index, 6),
             brush_cell: hash(index, 9) * 8.0,
             normal,

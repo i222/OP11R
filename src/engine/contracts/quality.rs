@@ -22,10 +22,18 @@ impl QualityPreset {
 
     pub const fn description(self) -> &'static str {
         match self {
-            Self::Low => "513 raster, reduced forest/dabs, 30 FPS, shadows off",
-            Self::Balanced => "769 raster, medium forest/dabs, 45 FPS",
-            Self::High => "1025 raster, full forest/dabs, 60 FPS",
+            Self::Low => "513 raster, reduced forest/dabs, 30 FPS, shadows off, default MSAA 1x",
+            Self::Balanced => "769 raster, medium forest/dabs, 45 FPS, default MSAA 4x",
+            Self::High => "1025 raster, full forest/dabs, 60 FPS, default MSAA 4x",
         }
+    }
+
+    pub const fn msaa_enabled_by_default(self) -> bool {
+        !matches!(self, Self::Low)
+    }
+
+    pub const fn sun_shafts_enabled_by_default(self) -> bool {
+        !matches!(self, Self::Low)
     }
 
     pub const fn settings(self) -> QualitySettings {
@@ -37,8 +45,8 @@ impl QualityPreset {
                 dab_density: 0.22,
                 floor_density: 0.22,
                 forest_density: 0.35,
-                dynamic_leaf_count: 96,
-                kick_particle_count: 24,
+                dynamic_leaf_count: 900,
+                kick_particle_count: 260,
                 shadows: false,
                 max_fps: 30,
                 max_frame_latency: 1,
@@ -50,8 +58,8 @@ impl QualityPreset {
                 dab_density: 0.52,
                 floor_density: 0.40,
                 forest_density: 0.68,
-                dynamic_leaf_count: 192,
-                kick_particle_count: 48,
+                dynamic_leaf_count: 2_400,
+                kick_particle_count: 260,
                 shadows: true,
                 max_fps: 45,
                 max_frame_latency: 1,
@@ -63,8 +71,8 @@ impl QualityPreset {
                 dab_density: 1.0,
                 floor_density: 0.72,
                 forest_density: 1.0,
-                dynamic_leaf_count: 384,
-                kick_particle_count: 96,
+                dynamic_leaf_count: 2_400,
+                kick_particle_count: 260,
                 shadows: true,
                 max_fps: 60,
                 max_frame_latency: 2,
@@ -99,8 +107,8 @@ impl QualitySettings {
         self.dab_density = self.dab_density.clamp(0.05, 1.0);
         self.floor_density = self.floor_density.clamp(0.05, 1.0);
         self.forest_density = self.forest_density.clamp(0.05, 1.0);
-        self.dynamic_leaf_count = self.dynamic_leaf_count.min(512);
-        self.kick_particle_count = self.kick_particle_count.clamp(1, 256);
+        self.dynamic_leaf_count = self.dynamic_leaf_count.min(2_400);
+        self.kick_particle_count = self.kick_particle_count.clamp(1, 260);
         self.max_fps = self.max_fps.clamp(15, 60);
         self.max_frame_latency = self.max_frame_latency.clamp(1, 3);
         self
@@ -125,6 +133,29 @@ mod tests {
     }
 
     #[test]
+    fn dynamic_dab_budgets_match_the_reference_defaults() {
+        let low = QualityPreset::Low.settings();
+        let balanced = QualityPreset::Balanced.settings();
+        let high = QualityPreset::High.settings();
+
+        assert_eq!(low.dynamic_leaf_count, 900);
+        assert_eq!(balanced.dynamic_leaf_count, 2_400);
+        assert_eq!(high.dynamic_leaf_count, 2_400);
+        assert_eq!(low.kick_particle_count, 260);
+        assert_eq!(balanced.kick_particle_count, 260);
+        assert_eq!(high.kick_particle_count, 260);
+
+        let normalized = QualitySettings {
+            dynamic_leaf_count: 3_000,
+            kick_particle_count: 500,
+            ..high
+        }
+        .normalized();
+        assert_eq!(normalized.dynamic_leaf_count, 2_400);
+        assert_eq!(normalized.kick_particle_count, 260);
+    }
+
+    #[test]
     fn presets_have_valid_surface_resolution_shape() {
         for quality in QualityPreset::ALL {
             let settings: QualitySettings = quality.settings();
@@ -134,5 +165,19 @@ mod tests {
             );
             assert!(settings.max_fps > 0);
         }
+    }
+
+    #[test]
+    fn msaa_defaults_to_low_off_and_balanced_high_on() {
+        assert!(!QualityPreset::Low.msaa_enabled_by_default());
+        assert!(QualityPreset::Balanced.msaa_enabled_by_default());
+        assert!(QualityPreset::High.msaa_enabled_by_default());
+    }
+
+    #[test]
+    fn sun_shafts_are_disabled_only_for_the_low_preset() {
+        assert!(!QualityPreset::Low.sun_shafts_enabled_by_default());
+        assert!(QualityPreset::Balanced.sun_shafts_enabled_by_default());
+        assert!(QualityPreset::High.sun_shafts_enabled_by_default());
     }
 }

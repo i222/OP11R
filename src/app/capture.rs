@@ -2,7 +2,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::mpsc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 pub struct SurfaceCapture {
@@ -122,6 +122,43 @@ impl SurfaceCapture {
     }
 }
 
+/// The capture scheduled by `--capture-after`. It is taken the same way as the screenshot button, once,
+/// and the app then quits, so a baseline run needs no key presses. The request stays pending on frames
+/// that do not reach the capture, and the quit is announced once.
+#[derive(Clone, Copy, Debug)]
+pub struct AutoCapture {
+    deadline: Option<Instant>,
+    quit_pending: bool,
+}
+
+impl AutoCapture {
+    pub fn after(seconds: Option<f32>, now: Instant) -> Self {
+        let deadline = seconds
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|value| now + Duration::from_secs_f32(value));
+        Self {
+            deadline,
+            quit_pending: false,
+        }
+    }
+
+    /// True on and after the deadline, until the capture has been taken.
+    pub fn is_due(&self, now: Instant) -> bool {
+        matches!(self.deadline, Some(deadline) if now >= deadline)
+    }
+
+    /// Called once the scheduled capture has been taken or could not be taken.
+    pub fn complete(&mut self) {
+        self.deadline = None;
+        self.quit_pending = true;
+    }
+
+    /// True once, on the frame after `complete`, when the app should quit.
+    pub fn take_quit(&mut self) -> bool {
+        std::mem::take(&mut self.quit_pending)
+    }
+}
+
 pub fn save_runtime_report(screenshot_path: &Path, runtime_debug: &str) -> Result<PathBuf, String> {
     let runtime_path = screenshot_path.with_extension("runtime.txt");
     fs::write(&runtime_path, runtime_debug).map_err(|error| {
@@ -147,4 +184,36 @@ fn is_bgra(format: wgpu::TextureFormat) -> bool {
         format,
         wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::AutoCapture;
+
+    #[test]
+    fn auto_capture_is_due_from_its_deadline_until_completed_and_quits_once() {
+        let start = Instant::now();
+        let mut capture = AutoCapture::after(Some(2.0), start);
+
+        assert!(!capture.is_due(start + Duration::from_millis(1999)));
+        assert!(capture.is_due(start + Duration::from_secs(2)));
+        assert!(capture.is_due(start + Duration::from_secs(3)));
+        assert!(!capture.take_quit());
+        capture.complete();
+        assert!(!capture.is_due(start + Duration::from_secs(5)));
+        assert!(capture.take_quit());
+        assert!(!capture.take_quit());
+    }
+
+    #[test]
+    fn auto_capture_stays_off_without_a_valid_time() {
+        let start = Instant::now();
+        for seconds in [None, Some(f32::NAN), Some(-1.0)] {
+            let mut capture = AutoCapture::after(seconds, start);
+            assert!(!capture.is_due(start + Duration::from_secs(60)));
+            assert!(!capture.take_quit());
+        }
+    }
 }

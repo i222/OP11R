@@ -4,6 +4,14 @@
 /// The table is generated at compile time so world generation has no mutable
 /// global RNG and remains identical across build/update consumers.
 pub fn perlin(x: f32, z: f32) -> f32 {
+    perlin_f64(f64::from(x), f64::from(z)) as f32
+}
+
+/// The reference noise (`noise(x, y)` in `src/world/noise.js`) in double
+/// precision. The steps follow the reference one by one, so the samples agree
+/// with its golden values to the last bit. The forest's thresholds are decided
+/// with these values, which is why the planting does not use the `f32` form.
+pub fn perlin_f64(x: f64, z: f64) -> f64 {
     let floor_x = x.floor();
     let floor_z = z.floor();
     let local_x = x - floor_x;
@@ -32,17 +40,23 @@ pub fn smoothstep(edge0: f32, edge1: f32, value: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn fade(value: f32) -> f32 {
+/// The reference's `sstep` (`src/world/land.js`) in double precision.
+pub fn smoothstep_f64(edge0: f64, edge1: f64, value: f64) -> f64 {
+    let t = ((value - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn fade(value: f64) -> f64 {
     value * value * value * (value * (value * 6.0 - 15.0) + 10.0)
 }
 
-fn gradient(hash: u8, x: f32, z: f32) -> f32 {
+fn gradient(hash: u8, x: f64, z: f64) -> f64 {
     let x = if hash & 1 != 0 { -x } else { x };
     let z = if hash & 2 != 0 { -z } else { z };
     x + z
 }
 
-fn lerp(left: f32, right: f32, amount: f32) -> f32 {
+fn lerp(left: f64, right: f64, amount: f64) -> f64 {
     left + (right - left) * amount
 }
 
@@ -78,7 +92,10 @@ const PERMUTATION: [u8; 512] = permutation();
 
 #[cfg(test)]
 mod tests {
-    use super::perlin;
+    use super::{PERMUTATION, perlin, perlin_f64};
+    use crate::engine::world::golden::{
+        NOISE_SAMPLES, PERMUTATION as REFERENCE_PERMUTATION, grid_point,
+    };
 
     #[test]
     fn reference_noise_is_repeatable_and_bounded() {
@@ -95,5 +112,22 @@ mod tests {
         let nearby = perlin(3.26, -4.49);
 
         assert!((first - nearby).abs() < 0.1);
+    }
+
+    #[test]
+    fn permutation_matches_the_reference_table() {
+        assert_eq!(PERMUTATION, REFERENCE_PERMUTATION);
+    }
+
+    #[test]
+    fn noise_matches_the_reference_samples() {
+        for (index, expected) in NOISE_SAMPLES.iter().enumerate() {
+            let (x, z) = grid_point(index);
+            let actual = perlin_f64(x, z);
+            assert!(
+                (actual - expected).abs() < 1e-12,
+                "noise at ({x}, {z}): {actual} != {expected}"
+            );
+        }
     }
 }

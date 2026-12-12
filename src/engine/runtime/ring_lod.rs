@@ -68,6 +68,63 @@ impl RingLayer {
     }
 }
 
+/// Static GPU draw policy for a camera-following procedural ground grid.
+///
+/// The values describe how many dab instances a ring level evaluates and the
+/// screen-space/brush limits applied by its material. World modules provide
+/// the scene-specific values; the renderer consumes this engine-owned contract.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RingGridSpec {
+    pub cells_per_side: u32,
+    pub dabs_per_cell: u32,
+    pub finest_cell_size: f32,
+    pub levels: u8,
+    pub min_pixels: Vec2,
+    pub max_pixels: Vec2,
+    pub brush_cells: [f32; 2],
+    pub independent_dabs: bool,
+}
+
+impl RingGridSpec {
+    #[allow(clippy::too_many_arguments)]
+    pub const fn new(
+        cells_per_side: u32,
+        dabs_per_cell: u32,
+        finest_cell_size: f32,
+        levels: u8,
+        min_pixels: Vec2,
+        max_pixels: Vec2,
+        brush_cells: [f32; 2],
+        independent_dabs: bool,
+    ) -> Self {
+        Self {
+            cells_per_side,
+            dabs_per_cell,
+            finest_cell_size,
+            levels,
+            min_pixels,
+            max_pixels,
+            brush_cells,
+            independent_dabs,
+        }
+    }
+
+    /// The reference's ring transition distance: `n * cell0 / 4 * 0.92`.
+    pub fn near_distance(self) -> f32 {
+        self.cells_per_side as f32 * self.finest_cell_size * 0.25 * 0.92
+    }
+
+    pub fn instances_per_level(self) -> u32 {
+        self.cells_per_side
+            .saturating_mul(self.cells_per_side)
+            .saturating_mul(self.dabs_per_cell)
+    }
+
+    pub fn total_instance_slots(self) -> u64 {
+        u64::from(self.instances_per_level()) * u64::from(self.levels)
+    }
+}
+
 /// Camera-following policy shared by ground-like world layers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RingPolicy {
@@ -368,7 +425,25 @@ mod tests {
 
     use glam::Vec2;
 
-    use super::{CellId, RingLayer, RingPolicy, RingSet};
+    use super::{CellId, RingGridSpec, RingLayer, RingPolicy, RingSet};
+
+    #[test]
+    fn ring_grid_spec_reports_checked_instance_budgets() {
+        let spec = RingGridSpec::new(
+            192,
+            3,
+            0.14,
+            6,
+            Vec2::new(5.0, 9.0),
+            Vec2::splat(4000.0),
+            [0.0, 8.0],
+            true,
+        );
+
+        assert_eq!(spec.instances_per_level(), 110_592);
+        assert_eq!(spec.total_instance_slots(), 663_552);
+        assert!((spec.near_distance() - 6.1824).abs() < 1e-5);
+    }
 
     #[test]
     fn parent_uses_floor_division_for_negative_cells() {

@@ -4,18 +4,24 @@ use glam::{Vec2, Vec3};
 
 use crate::{
     engine::contracts::surface::SurfaceRaster,
-    engine::paint::{Dab, DabDynamics, DabSemantics},
+    engine::paint::{Dab, DabDynamics, DabSemantics, DabSunShadeProfile},
     engine::physics::PlayerSnapshot,
     engine::physics::movement,
-    engine::world::seed::{GenerationContext, SeedDomain},
+    engine::world::{
+        WorldWind,
+        seed::{GenerationContext, SeedDomain},
+        smoothstep,
+    },
 };
 
 #[allow(dead_code)]
-const FALLING_LEAF_COUNT: usize = 384;
+const FALLING_LEAF_COUNT: usize = 2_400;
 #[allow(dead_code)]
-const KICK_PARTICLE_COUNT: usize = 96;
+const KICK_PARTICLE_COUNT: usize = 260;
 const LEAF_BOX_XZ: f32 = 64.0;
 const LEAF_BOX_Y: f32 = 24.0;
+/// Keeps leaf drift at 0.35 m/s when reference air speed is 1.2 m/s.
+const LEAF_WIND_DRIFT_SCALE: f32 = 0.35 / 1.2;
 
 const LEAF_PALETTE: [Vec3; 4] = [
     Vec3::new(0.95, 0.68, 0.16),
@@ -140,7 +146,7 @@ impl DynamicDabField {
         surface: &SurfaceRaster,
     ) {
         let base_y = ground_y + 0.6;
-        let wind = Vec2::new(0.8, 0.6);
+        let wind = WorldWind::new(time);
         for leaf in &self.leaves {
             let local_x = wrap(
                 leaf.offset.x + leaf.drift.x * time + (time * 0.71 + leaf.phase).sin() * 0.6,
@@ -151,18 +157,24 @@ impl DynamicDabField {
                 LEAF_BOX_XZ,
             ) - LEAF_BOX_XZ * 0.5;
             let local_y = wrap(leaf.offset.y - leaf.speed * time, LEAF_BOX_Y);
-            let position = Vec3::new(
-                camera_position.x + local_x + wind.x * time * 0.35,
+            let mut position = Vec3::new(
+                camera_position.x + local_x,
                 base_y + local_y,
-                camera_position.z + local_z + wind.y * time * 0.35,
+                camera_position.z + local_z,
             );
+            let gust = wind.gust_at(Vec2::new(position.x, position.z));
+            let air = wind.air_at(position);
+            position.x += air.x * time * LEAF_WIND_DRIFT_SCALE;
+            position.z += air.z * time * LEAF_WIND_DRIFT_SCALE;
             let ground = surface.height_at(Vec2::new(position.x, position.z)) + 0.04;
-            let alive = ((position.y - ground) / 0.65).clamp(0.0, 1.0);
+            let gust_threshold = leaf.phase / TAU * 0.75;
+            let gust_alive = smoothstep(gust_threshold - 0.08, gust_threshold + 0.05, gust + 0.2);
+            let alive = ((position.y - ground) / 0.65).clamp(0.0, 1.0) * gust_alive;
             if alive <= 0.001 {
                 continue;
             }
 
-            let turn = (time * (2.0 + leaf.seed * 3.0) + leaf.phase).sin();
+            let turn = (time * (2.0 + leaf.seed * 3.0) + leaf.phase * (30.0 / TAU)).sin();
             let mut semantics = DabSemantics::camera_facing()
                 .with_screen_bounds(Vec2::new(2.5, 3.5), Vec2::new(24.0, 36.0));
             semantics.alive = alive;
@@ -182,14 +194,15 @@ impl DynamicDabField {
                 normal: Vec3::Y,
                 height: 0.0,
                 semantics,
-                dynamics: DabDynamics::wind(0.10, leaf.phase, 0.5),
+                dynamics: DabDynamics::wind(0.10, leaf.phase, 0.5)
+                    .with_sun_shade_profile(DabSunShadeProfile::FallingLeaf),
             });
         }
     }
 
     fn update_kick_particles(&mut self, dt: f32, player: PlayerSnapshot, surface: &SurfaceRaster) {
         let speed = Vec3::new(player.velocity.x, 0.0, player.velocity.z).length();
-        if player.grounded && player.sprinting && speed > 2.4 {
+        if player.grounded && speed > 2.4 {
             self.owed_kicks += dt * speed * 5.5;
         }
         while self.owed_kicks >= 1.0 {
@@ -255,7 +268,8 @@ impl DynamicDabField {
             if particle.life <= 0.0 {
                 continue;
             }
-            let turn = (time * (5.0 + 6.0 * particle.seed) + particle.phase).sin() * particle.life;
+            let turn = (time * (5.0 + 6.0 * particle.seed) + particle.phase * (30.0 / TAU)).sin()
+                * particle.life;
             let mut semantics = DabSemantics::camera_facing()
                 .with_screen_bounds(Vec2::new(2.5, 3.5), Vec2::new(30.0, 44.0));
             semantics.alive = particle.life.clamp(0.0, 1.0);
@@ -276,7 +290,9 @@ impl DynamicDabField {
                 normal: Vec3::Y,
                 height: 0.0,
                 semantics,
-                dynamics: DabDynamics::stationary(),
+                dynamics: DabDynamics::stationary()
+                    .with_phase(particle.phase)
+                    .with_sun_shade_profile(DabSunShadeProfile::KickParticle),
             });
         }
     }
@@ -293,6 +309,7 @@ mod tests {
     use super::DynamicDabField;
     use crate::{
         engine::contracts::surface::SurfaceField,
+        engine::paint::DabSunShadeProfile,
         engine::physics::PlayerSnapshot,
         engine::world::{WorldDefinition, WorldFrame},
     };
@@ -301,6 +318,7 @@ mod tests {
         PlayerSnapshot {
             position: Vec3::new(0.0, 1.0, -2.0),
             velocity: Vec3::new(0.0, 0.0, 5.0),
+            speed: 5.0,
             heading_yaw: 0.0,
             ground_point: Vec3::new(0.0, 0.0, -2.0),
             ray_length: 1.0,
@@ -318,6 +336,8 @@ mod tests {
         let frame = WorldFrame::new(1.0 / 60.0, 2.0, Vec3::new(2.0, 4.0, -3.0), Vec3::ZERO);
         let mut first = DynamicDabField::new(definition.generation());
         let mut second = DynamicDabField::new(definition.generation());
+        assert_eq!(first.falling_leaf_count(), 2_400);
+        assert_eq!(first.particles.len(), 260);
         let first_dabs = first.update(
             frame.dt,
             frame.time,
@@ -335,22 +355,38 @@ mod tests {
 
         assert_eq!(first_dabs.len(), second_dabs.len());
         assert_eq!(
-            first_dabs.first().map(|dab| dab.position),
-            second_dabs.first().map(|dab| dab.position)
+            first_dabs
+                .iter()
+                .map(|dab| dab.position)
+                .collect::<Vec<_>>(),
+            second_dabs
+                .iter()
+                .map(|dab| dab.position)
+                .collect::<Vec<_>>()
         );
-        assert_eq!(first.falling_leaf_count(), 384);
+        assert!(
+            first_dabs
+                .iter()
+                .all(|dab| dab.dynamics.sun_shade_profile == DabSunShadeProfile::FallingLeaf)
+        );
     }
 
     #[test]
-    fn sprint_emits_short_lived_kick_particles() {
+    fn footfalls_above_reference_speed_emit_kick_particles_without_sprinting() {
         let definition = WorldDefinition::autumn_stage1();
         let surface = SurfaceField::new().rasterize(33);
         let mut effects = DynamicDabField::new(definition.generation());
-        let dabs_len = effects
-            .update(0.2, 0.2, Vec3::new(0.0, 4.0, -2.0), player(true), &surface)
-            .len();
+        let (dabs_len, has_kick_shading) = {
+            let dabs = effects.update(0.2, 0.2, Vec3::new(0.0, 4.0, -2.0), player(false), &surface);
+            (
+                dabs.len(),
+                dabs.iter()
+                    .any(|dab| dab.dynamics.sun_shade_profile == DabSunShadeProfile::KickParticle),
+            )
+        };
 
         assert!(effects.active_particle_count() > 0);
         assert!(dabs_len > effects.falling_leaf_count() / 2);
+        assert!(has_kick_shading);
     }
 }

@@ -2,6 +2,7 @@
 
 use crate::{
     engine::contracts::surface::SurfaceRaster,
+    engine::render::scene_multisample_state,
     engine::render::terrain_mesh::{self, TerrainVertex},
 };
 use wgpu::util::DeviceExt;
@@ -89,10 +90,12 @@ pub struct TerrainRenderer {
 }
 
 impl TerrainRenderer {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
+        sample_count: u32,
         camera_bind_group_layout: &wgpu::BindGroupLayout,
         shadow_bind_group_layout: &wgpu::BindGroupLayout,
         shadow_bind_group: &wgpu::BindGroup,
@@ -180,7 +183,7 @@ impl TerrainRenderer {
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
-            multisample: wgpu::MultisampleState::default(),
+            multisample: scene_multisample_state(sample_count),
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_main"),

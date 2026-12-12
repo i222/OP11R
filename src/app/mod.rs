@@ -8,12 +8,14 @@ pub(crate) mod config;
 pub(crate) mod controls;
 pub(crate) mod debug_icons;
 pub(crate) mod diagnostics;
+mod gpu_timing;
 pub(crate) mod input;
 pub(crate) mod project;
 pub(crate) mod render;
 pub(crate) mod replay;
 pub(crate) mod startup_dialog;
 pub(crate) mod state;
+mod timing;
 pub(crate) mod ui;
 pub(crate) mod update;
 
@@ -65,7 +67,11 @@ impl App {
                 return;
             }
         };
-        println!("Selected: {}", self.startup.summary());
+        println!(
+            "Selected: {} · MSAA {}",
+            self.startup.summary(),
+            state.msaa_status()
+        );
         window.set_title(&state.window_title());
         window.request_redraw();
         self.state = Some(state);

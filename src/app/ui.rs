@@ -74,15 +74,13 @@ pub(crate) fn draw(state: &mut State, window: &Window) -> UiFrame {
                     .show_header(ui, |ui| {
                         ui.label(
                             egui::RichText::new(format!(
-                                "FPS: {:.1} · CPU: {:.1} ms ({:.0}%) · GPU: {}",
+                                "FPS (1s): {:.1} · CPU: {:.1} ms ({:.0}%) · GPU: {}",
                                 state.displayed_fps,
-                                state.displayed_cpu_frame_ms,
+                                state.cpu_timings.frame_ms,
                                 state.displayed_cpu_budget_percent,
-                                if state.gpu_timing_supported {
-                                    "not sampled"
-                                } else {
-                                    "n/a"
-                                }
+                                state.gpu_timing.display_label(
+                                    state.frame_interval.as_secs_f32() * 1000.0,
+                                )
                             ))
                             .color(egui::Color32::from_rgb(210, 235, 215))
                             .strong(),
@@ -103,14 +101,18 @@ pub(crate) fn draw(state: &mut State, window: &Window) -> UiFrame {
                             project::SCENE_LABEL
                         ));
                         ui.small(format!(
+                            "CPU phases (ms): update {:.1} · UI {:.1} · render/submit {:.1} · capture {:.1}",
+                            state.cpu_timings.update_ms,
+                            state.cpu_timings.ui_ms,
+                            state.cpu_timings.render_submit_ms,
+                            state.cpu_timings.capture_ms,
+                        ));
+                        ui.small(format!(
                             "Character: {} · {}",
                             state.character.source_label(),
                             state.character.fallback_reason()
                         ));
-                        ui.small(format!(
-                            "Locomotion: {}",
-                            state.character.animation_state(state.physics.snapshot())
-                        ));
+                        ui.small(format!("Locomotion: {}", state.character.animation_state()));
                         ui.small(format!(
                             "Pinned dab: {} · follows current pose",
                             state.character.marker_label()
@@ -189,44 +191,71 @@ pub(crate) fn draw(state: &mut State, window: &Window) -> UiFrame {
                         );
                     })
                     .body(|ui| {
-                        ui.small(format!(
-                            "Locomotion: {} · Shift run",
-                            state.character.animation_state(state.physics.snapshot())
-                        ));
-                        controls::shortcut_line(
-                            ui,
-                            &[("W", true), ("/", false), ("S", true)],
-                            "move along facing ·",
-                        );
-                        controls::shortcut_line(
-                            ui,
-                            &[("A", true), ("/", false), ("D", true)],
-                            "turn ·",
-                        );
-                        controls::shortcut_line(ui, &[("S", true)], "backs up");
-                        controls::shortcut_line(ui, &[("LMB drag", true)], "orbit ·");
-                        controls::shortcut_line(ui, &[("wheel", true)], "zoom");
-                        controls::shortcut_line(ui, &[("P", true)], "restart scripted route ·");
-                        controls::shortcut_line(ui, &[("K", true)], "free/follow camera");
-                        controls::shortcut_line(ui, &[("U", true)], "mutate selected dab ·");
-                        controls::shortcut_line(ui, &[("C", true)], "copy runtime debug");
-                        controls::shortcut_line(ui, &[("F", true)], "raw/finish ·");
-                        controls::shortcut_line(ui, &[("D", true)], "depth debug ·");
-                        controls::shortcut_line(ui, &[("L", true)], "shadow ·");
-                        controls::shortcut_line(ui, &[("B", true)], "brush atlas");
+                        ui.small(format!("Locomotion: {}", state.character.animation_state()));
                         controls::shortcut_line(
                             ui,
                             &[
-                                ("R", true),
+                                ("W", true),
                                 ("/", false),
-                                ("H", true),
-                                ("/", false),
-                                ("G", true),
+                                ("A", true),
                                 ("/", false),
                                 ("S", true),
+                                ("/", false),
+                                ("D", true),
                             ],
-                            "RGB/height/coverage/streak",
+                            "move, camera-relative ·",
                         );
+                        controls::shortcut_line(ui, &[("Shift", true)], "sprint while held ·");
+                        controls::shortcut_line(ui, &[("Alt", true)], "walk while held ·");
+                        controls::shortcut_line(ui, &[("Q", true)], "cycle run / walk / sprint ·");
+                        controls::shortcut_line(ui, &[("Space", true)], "jump ·");
+                        controls::shortcut_line(
+                            ui,
+                            &[("F", true), ("/", false), ("RMB", true)],
+                            "strafe ·",
+                        );
+                        controls::shortcut_line(ui, &[("LMB drag", true)], "look ·");
+                        controls::shortcut_line(ui, &[("wheel", true)], "zoom ·");
+                        controls::shortcut_line(ui, &[("K", true)], "free/follow camera ·");
+                        controls::shortcut_line(ui, &[("P", true)], "scripted replay ·");
+                        controls::shortcut_line(ui, &[("`", true)], "debug keys");
+                        if state.debug_keys {
+                            controls::shortcut_line(
+                                ui,
+                                &[
+                                    ("1", true),
+                                    ("/", false),
+                                    ("2", true),
+                                    ("/", false),
+                                    ("3", true),
+                                ],
+                                "clear preset ·",
+                            );
+                            controls::shortcut_line(
+                                ui,
+                                &[("+", true), ("/", false), ("-", true)],
+                                "zoom ·",
+                            );
+                            controls::shortcut_line(ui, &[("U", true)], "mutate selected dab ·");
+                            controls::shortcut_line(ui, &[("C", true)], "copy runtime debug");
+                            controls::shortcut_line(ui, &[("4", true)], "raw/finish ·");
+                            controls::shortcut_line(ui, &[("5", true)], "depth debug ·");
+                            controls::shortcut_line(ui, &[("L", true)], "shadow ·");
+                            controls::shortcut_line(ui, &[("B", true)], "brush atlas");
+                            controls::shortcut_line(
+                                ui,
+                                &[
+                                    ("R", true),
+                                    ("/", false),
+                                    ("H", true),
+                                    ("/", false),
+                                    ("G", true),
+                                    ("/", false),
+                                    ("T", true),
+                                ],
+                                "RGB/height/coverage/streak",
+                            );
+                        }
                     });
             });
     });

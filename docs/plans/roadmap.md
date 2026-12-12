@@ -48,6 +48,11 @@ Future work focuses on measured Autumn comparisons: composition and density,
 dab material/impasto, palette and lighting, haze/sky/shadows/finish, character
 presentation, and camera behavior. Pixel parity is not promised.
 
+Detailed plan: [Stage 3 Autumn parity plan](stage-3-autumn-parity-plan.md).
+Milestones M1 (mechanics and collisions), M2 (locomotion) and M3 (the painted
+wanderer) are implemented; their manual macOS checks passed on 4 Dec 2026. The
+pointer-lock spike is still open.
+
 ## After Stage 3
 
 Aurora can be added as a separate world module over the engine contracts:

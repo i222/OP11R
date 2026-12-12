@@ -1,10 +1,12 @@
 # Runtime assets
 
-Character assets are used by the native Rust character probe and skinning
-bridge:
+Character assets are used by the native Rust character probe, the skinning
+bridge and the painted wanderer:
 
-- `figure/starter-man.glb` — body mesh, skin and skeleton;
-- `figure/starter-man-clips.glb` — Idle, Walk and Run animation clips.
+- `figure/starter-man.glb` — body mesh, skin and skeleton, and the mesh and
+  material names the painter groups by;
+- `figure/starter-man-clips.glb` — 33 animation clips for the reference state
+  modes (move, start, stop, turn, jump, air, land and idle).
 
 Both files are tracked with Git LFS. After cloning:
 

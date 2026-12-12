@@ -1,30 +1,34 @@
 //! Engine-owned dabs GPU adapter.
 
 use crate::{
-    engine::runtime::ground_ring::RingCellGpu,
+    engine::render::{
+        floor_rings::{FloorRingConfig, FloorRingRenderer},
+        scene_multisample_state,
+    },
     engine::{
         contracts::packets::{DabRange, RepresentationRenderPacket},
         paint::{BrushChannel, BrushSheet, Dab, DabBatch, DabGpu},
     },
 };
 
+/// Most dabs the wanderer may put down in one frame: his pins, hat and cloak together. Any past this are dropped and
+/// counted in the upload report.
+const CHARACTER_DAB_CAPACITY: usize = 2048;
+
 pub struct DabRenderer {
     pipeline: wgpu::RenderPipeline,
-    ring_pipeline: wgpu::RenderPipeline,
+    floor_ring_renderer: FloorRingRenderer,
     instance_buffer: wgpu::Buffer,
     dynamic_instance_buffer: wgpu::Buffer,
-    ring_instance_buffer: wgpu::Buffer,
     character_instance_buffer: wgpu::Buffer,
+    character_gpu: Vec<DabGpu>,
     instance_count: u32,
     dynamic_instance_count: u32,
-    ring_instance_count: u32,
     character_instance_count: u32,
     base_instances: Vec<DabGpu>,
     render_instances: Vec<DabGpu>,
     representation_revision: u64,
     dynamic_capacity: usize,
-    ring_capacity: usize,
-    ring_revision: u64,
     _brush_texture: wgpu::Texture,
     _brush_view: wgpu::TextureView,
     _brush_debug_textures: Vec<wgpu::Texture>,
@@ -47,11 +51,13 @@ impl DabRenderer {
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
+        sample_count: u32,
         camera_bind_group_layout: &wgpu::BindGroupLayout,
         shadow_bind_group_layout: &wgpu::BindGroupLayout,
         shadow_bind_group: &wgpu::BindGroup,
         batch: &DabBatch,
         brush_sheet: &BrushSheet,
+        floor_ring_config: FloorRingConfig<'_>,
     ) -> Self {
         let brush_texture = create_texture(device, brush_sheet, "stage-03-brush-sheet");
         write_texture(
@@ -115,12 +121,25 @@ impl DabRenderer {
             label: Some("stage-03-dab-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../../../shaders/dab.wgsl").into()),
         });
+        let floor_ring_renderer = FloorRingRenderer::new(
+            device,
+            queue,
+            format,
+            depth_format,
+            sample_count,
+            camera_bind_group_layout,
+            &brush_bind_group_layout,
+            shadow_bind_group_layout,
+            &shader,
+            floor_ring_config,
+        );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("stage-03-dab-pipeline-layout"),
             bind_group_layouts: &[
                 camera_bind_group_layout,
                 &brush_bind_group_layout,
                 shadow_bind_group_layout,
+                floor_ring_renderer.bind_group_layout(),
             ],
             push_constant_ranges: &[],
         });
@@ -146,41 +165,10 @@ impl DabRenderer {
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            multiview: None,
-            cache: None,
-        });
-        let ring_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("stage-17-ring-dab-pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("ring_vs_main"),
-                buffers: &[RingCellGpu::layout()],
-                compilation_options: Default::default(),
+            multisample: wgpu::MultisampleState {
+                alpha_to_coverage_enabled: sample_count > 1,
+                ..scene_multisample_state(sample_count)
             },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth_format,
-                depth_write_enabled: false,
-                depth_compare: wgpu::CompareFunction::LessEqual,
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_main"),
@@ -205,15 +193,9 @@ impl DabRenderer {
         if !gpu_instances.is_empty() {
             queue.write_buffer(&instance_buffer, 0, bytemuck::cast_slice(&gpu_instances));
         }
-        let ring_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("stage-17-ring-dab-instances"),
-            size: std::mem::size_of::<RingCellGpu>() as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let character_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("stage-10-character-dab-instances"),
-            size: std::mem::size_of::<DabGpu>() as u64,
+            size: (CHARACTER_DAB_CAPACITY * std::mem::size_of::<DabGpu>()) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -226,21 +208,18 @@ impl DabRenderer {
 
         Self {
             pipeline,
-            ring_pipeline,
+            floor_ring_renderer,
             instance_buffer,
             dynamic_instance_buffer,
-            ring_instance_buffer,
             character_instance_buffer,
+            character_gpu: Vec::with_capacity(CHARACTER_DAB_CAPACITY),
             instance_count: gpu_instances.len() as u32,
             dynamic_instance_count: 0,
-            ring_instance_count: 0,
             character_instance_count: 0,
             base_instances: gpu_instances.clone(),
             render_instances: gpu_instances,
             representation_revision: 0,
             dynamic_capacity: 1,
-            ring_capacity: 1,
-            ring_revision: u64::MAX,
             _brush_texture: brush_texture,
             _brush_view: brush_view,
             _brush_debug_textures: brush_debug_textures,
@@ -344,62 +323,26 @@ impl DabRenderer {
         }
     }
 
-    pub fn update_ring(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        cells: &[RingCellGpu],
-        revision: u64,
-    ) -> DynamicUploadReport {
-        if revision == self.ring_revision {
-            return DynamicUploadReport {
-                requested: cells.len(),
-                uploaded: 0,
-                dropped: 0,
-            };
-        }
-        self.ring_revision = revision;
-        if cells.len() > self.ring_capacity {
-            self.ring_capacity = cells.len().next_power_of_two();
-            self.ring_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("stage-17-ring-dab-instances"),
-                size: (self.ring_capacity * std::mem::size_of::<RingCellGpu>()) as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-        }
-
-        self.ring_instance_count = cells.len() as u32;
-        if !cells.is_empty() {
-            queue.write_buffer(&self.ring_instance_buffer, 0, bytemuck::cast_slice(cells));
-        }
-
-        DynamicUploadReport {
-            requested: cells.len(),
-            uploaded: cells.len(),
-            dropped: 0,
-        }
-    }
-
-    pub fn update_character(
-        &mut self,
-        queue: &wgpu::Queue,
-        dab: Option<Dab>,
-    ) -> DynamicUploadReport {
-        let requested = usize::from(dab.is_some());
-        self.character_instance_count = requested as u32;
-        if let Some(dab) = dab {
-            let instance = DabGpu::from_dab(dab);
+    /// Uploads the wanderer's dabs for this frame, in the order they are laid. Past `CHARACTER_DAB_CAPACITY` the rest
+    /// are dropped and reported.
+    pub fn update_character(&mut self, queue: &wgpu::Queue, dabs: &[Dab]) -> DynamicUploadReport {
+        let requested = dabs.len();
+        let uploaded = requested.min(CHARACTER_DAB_CAPACITY);
+        self.character_instance_count = uploaded as u32;
+        if uploaded > 0 {
+            self.character_gpu.clear();
+            self.character_gpu
+                .extend(dabs[..uploaded].iter().map(|dab| DabGpu::from_dab(*dab)));
             queue.write_buffer(
                 &self.character_instance_buffer,
                 0,
-                bytemuck::bytes_of(&instance),
+                bytemuck::cast_slice(&self.character_gpu),
             );
         }
         DynamicUploadReport {
             requested,
-            uploaded: requested,
-            dropped: 0,
+            uploaded,
+            dropped: requested - uploaded,
         }
     }
 
@@ -408,20 +351,18 @@ impl DabRenderer {
         render_pass: &mut wgpu::RenderPass<'a>,
         camera_bind_group: &'a wgpu::BindGroup,
     ) {
-        render_pass.set_pipeline(&self.pipeline);
         render_pass.set_bind_group(0, camera_bind_group, &[]);
         render_pass.set_bind_group(1, &self.brush_bind_group, &[]);
         render_pass.set_bind_group(2, &self.shadow_bind_group, &[]);
+        self.floor_ring_renderer.render(render_pass);
+        render_pass.set_bind_group(3, self.floor_ring_renderer.bind_group(), &[]);
+
+        render_pass.set_pipeline(&self.pipeline);
         render_pass.set_vertex_buffer(0, self.instance_buffer.slice(..));
         render_pass.draw(0..6, 0..self.instance_count);
         if self.dynamic_instance_count > 0 {
             render_pass.set_vertex_buffer(0, self.dynamic_instance_buffer.slice(..));
             render_pass.draw(0..6, 0..self.dynamic_instance_count);
-        }
-        if self.ring_instance_count > 0 {
-            render_pass.set_pipeline(&self.ring_pipeline);
-            render_pass.set_vertex_buffer(0, self.ring_instance_buffer.slice(..));
-            render_pass.draw(0..6, 0..self.ring_instance_count);
         }
         if self.character_instance_count > 0 {
             render_pass.set_pipeline(&self.pipeline);
@@ -435,15 +376,19 @@ impl DabRenderer {
     }
 
     pub fn dynamic_instance_count(&self) -> u32 {
-        self.dynamic_dab_instance_count() + self.ring_instance_count + self.character_instance_count
+        self.dynamic_dab_instance_count() + self.character_instance_count
     }
 
     pub fn dynamic_dab_instance_count(&self) -> u32 {
         self.dynamic_instance_count
     }
 
-    pub fn ring_instance_count(&self) -> u32 {
-        self.ring_instance_count
+    pub fn procedural_carpet_instance_count(&self) -> u32 {
+        self.floor_ring_renderer.instance_count()
+    }
+
+    pub fn procedural_growth_instance_count(&self) -> u32 {
+        self.floor_ring_renderer.growth_instance_count()
     }
 
     pub fn character_instance_count(&self) -> u32 {
@@ -452,6 +397,14 @@ impl DabRenderer {
 
     pub fn brush_debug_views(&self) -> &[wgpu::TextureView] {
         &self.brush_debug_views
+    }
+
+    pub fn brush_bind_group_layout(&self) -> wgpu::BindGroupLayout {
+        self.pipeline.get_bind_group_layout(1)
+    }
+
+    pub fn brush_bind_group(&self) -> &wgpu::BindGroup {
+        &self.brush_bind_group
     }
 }
 

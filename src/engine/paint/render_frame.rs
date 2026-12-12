@@ -5,7 +5,7 @@ use glam::Vec3;
 
 use crate::{
     engine::contracts::{HazeSettings, SurfaceRaster},
-    engine::world::{WorldDefinition, WorldFrame},
+    engine::world::{WorldDefinition, WorldFrame, WorldWind},
 };
 
 /// CPU-side values shared by all world render passes.
@@ -31,22 +31,24 @@ pub struct WorldRenderFrame {
 }
 
 impl WorldRenderFrame {
+    /// Builds the shared render contract from one world snapshot and its
+    /// unit direction toward the light source.
     pub fn from_world(
         definition: WorldDefinition,
         world_frame: WorldFrame,
         surface: &SurfaceRaster,
+        sun_direction: Vec3,
     ) -> Self {
         let bounds = definition.bounds();
         let haze_settings = definition.config.haze.effective();
         let time = world_frame.time;
+        let sun_direction = sun_direction.normalize_or_zero();
         Self {
             time,
             dt: world_frame.dt,
-            // Keep the direction stable like the reference scene. Time is
-            // supplied separately so dab shaders can derive gusts without
-            // making the wind axis rotate from frame to frame.
-            wind: [0.8, 0.6],
-            sun_direction: [-0.35, 0.82, 0.42],
+            // Share the CPU wind field's stable reference direction with GPU passes.
+            wind: WorldWind::DIRECTION.to_array(),
+            sun_direction: sun_direction.to_array(),
             sun_intensity: 1.0,
             haze: [
                 haze_settings.color[0],
@@ -127,8 +129,10 @@ impl Default for WorldRenderFrame {
         Self {
             time: 0.0,
             dt: 0.0,
-            wind: [0.0, 0.0],
-            sun_direction: [-0.35, 0.82, 0.42],
+            wind: WorldWind::DIRECTION.to_array(),
+            // A neutral sun fallback for standalone frames. Runtime frames
+            // receive the active world's sun through `from_world`.
+            sun_direction: Vec3::Y.to_array(),
             sun_intensity: 1.0,
             haze: [
                 HazeSettings::DEFAULT.color[0],
@@ -177,36 +181,78 @@ mod tests {
     use super::WorldRenderFrame;
     use crate::engine::{
         contracts::{HazeSettings, SurfaceField},
-        world::{WorldDefinition, WorldFrame},
+        world::{WorldDefinition, WorldFrame, WorldWind},
     };
 
     #[test]
     fn frame_uniform_is_deterministic_for_one_world_snapshot() {
         let surface = SurfaceField::new().rasterize(17);
         let world_frame = WorldFrame::new(1.0 / 60.0, 2.5, Vec3::new(1.0, 2.0, 3.0), Vec3::ZERO);
-        let first =
-            WorldRenderFrame::from_world(WorldDefinition::autumn_stage1(), world_frame, &surface);
-        let second =
-            WorldRenderFrame::from_world(WorldDefinition::autumn_stage1(), world_frame, &surface);
+        let sun = Vec3::new(-0.44, 0.5, -0.75).normalize();
+        let first = WorldRenderFrame::from_world(
+            WorldDefinition::autumn_stage1(),
+            world_frame,
+            &surface,
+            sun,
+        );
+        let second = WorldRenderFrame::from_world(
+            WorldDefinition::autumn_stage1(),
+            world_frame,
+            &surface,
+            sun,
+        );
 
         assert_eq!(first, second);
+        assert_eq!(first.wind, WorldWind::DIRECTION.to_array());
         assert_eq!(first.uniform().bounds[2], surface.extent());
         assert_eq!(first.uniform().bounds[3], 17.0);
+        let frame_sun = Vec3::from_array(first.sun_direction);
+        let uniform_sun = Vec3::new(
+            first.uniform().sun[0],
+            first.uniform().sun[1],
+            first.uniform().sun[2],
+        );
+        assert!(frame_sun.distance(sun) < 1e-6);
+        assert!(uniform_sun.distance(frame_sun) < 1e-6);
+        assert_eq!(first.uniform().sun[3], 1.0);
     }
 
     #[test]
-    fn haze_reaches_reference_opacity_at_forest_distances() {
-        let frame = WorldRenderFrame::default();
+    fn default_frame_uses_the_shared_wind_direction() {
+        assert_eq!(
+            WorldRenderFrame::default().wind,
+            WorldWind::DIRECTION.to_array()
+        );
+    }
+
+    #[test]
+    fn haze_matches_reference_opacity_at_100_and_300m_for_both_density_choices() {
         let camera = Vec3::new(0.0, 2.0, 0.0);
+        let surface = SurfaceField::new().rasterize(17);
+        let world_frame = WorldFrame::default();
+        let default_definition = WorldDefinition::autumn_stage2();
+        let default_frame =
+            WorldRenderFrame::from_world(default_definition, world_frame, &surface, Vec3::Y);
+        let reference_definition =
+            default_definition.with_haze_density(HazeSettings::REFERENCE_DENSITY);
+        let reference_frame =
+            WorldRenderFrame::from_world(reference_definition, world_frame, &surface, Vec3::Y);
 
-        let nearby_haze = frame.mist_between(camera, Vec3::new(0.0, 0.0, 40.0));
-        let near_haze = frame.mist_between(camera, Vec3::new(0.0, 0.0, 100.0));
-        let far_haze = frame.mist_between(camera, Vec3::new(0.0, 0.0, 300.0));
+        assert_eq!(default_frame.haze[3], HazeSettings::DEFAULT_DENSITY);
+        assert_eq!(reference_frame.haze[3], HazeSettings::REFERENCE_DENSITY);
 
-        assert!(nearby_haze < 0.001);
-        assert!((0.25..0.50).contains(&near_haze));
-        assert!((0.75..0.93).contains(&far_haze));
-        assert!(far_haze > near_haze);
+        for (frame, expected) in [
+            (default_frame, [(100.0, 0.3624866), (300.0, 0.8946071)]),
+            (reference_frame, [(100.0, 0.4675424), (300.0, 0.9571515)]),
+        ] {
+            for (distance, expected_opacity) in expected {
+                let opacity = frame.mist_between(camera, Vec3::new(0.0, 0.0, distance));
+                assert!(
+                    (opacity - expected_opacity).abs() < 1e-6,
+                    "haze at {distance}m was {opacity}, expected {expected_opacity}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -214,7 +260,8 @@ mod tests {
         let mut definition = WorldDefinition::autumn_stage2();
         definition.config.haze = HazeSettings::NONE;
         let surface = SurfaceField::from_config(definition.config).rasterize(17);
-        let frame = WorldRenderFrame::from_world(definition, WorldFrame::default(), &surface);
+        let frame =
+            WorldRenderFrame::from_world(definition, WorldFrame::default(), &surface, Vec3::Y);
 
         assert_eq!(frame.haze_params[3], 0.0);
         assert_eq!(
