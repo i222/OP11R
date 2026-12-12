@@ -473,6 +473,18 @@ an M5 check, with performance measured in M7.
 
 ### M6 — Atmosphere and dynamics (M)
 
+Status: implemented; automated gates pass (verified 12 Dec 2026). One
+deterministic `WorldWind` (`src/engine/world/wind.rs`: reference `gustAt` plus
+the `0.4 + 3.2·gust²` air field) drives the cloak's air resistance, the falling
+leaves, and the WGSL `world_gust_at` shared by floor growth and canopy
+pale-back (per-dab hash threshold, lit while `threshold < gust·0.3`). Falling
+leaves: 2400 (900 on low) in a 64×26×64 m air box that follows the camera,
+gust-gated alive fade, wind drift folded into the box wrap so leaves stay near
+the camera at any uptime. Kick: 260 particles, 5.5 per metre while grounded
+above 2.4 m/s, reference drag, gravity and terminal velocity. Both effects
+carry a shade-map sun profile. Open: the frame-cost exit is measured in M7,
+and leaves, kick and pale-back still want the user's by-eye pass (D8).
+
 - Wind: the reference `gustAt`, plus the CPU wind field from `src/main.js` (speed
   0.4 + 3.2·gust² m/s). It drives leaves, grass, bracken and the cloak.
 - Gust pale-back on the trees, moved here from M4.

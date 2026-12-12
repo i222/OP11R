@@ -19,7 +19,7 @@ const FALLING_LEAF_COUNT: usize = 2_400;
 #[allow(dead_code)]
 const KICK_PARTICLE_COUNT: usize = 260;
 const LEAF_BOX_XZ: f32 = 64.0;
-const LEAF_BOX_Y: f32 = 24.0;
+const LEAF_BOX_Y: f32 = 26.0;
 /// Keeps leaf drift at 0.35 m/s when reference air speed is 1.2 m/s.
 const LEAF_WIND_DRIFT_SCALE: f32 = 0.35 / 1.2;
 
@@ -164,8 +164,20 @@ impl DynamicDabField {
             );
             let gust = wind.gust_at(Vec2::new(position.x, position.z));
             let air = wind.air_at(position);
-            position.x += air.x * time * LEAF_WIND_DRIFT_SCALE;
-            position.z += air.z * time * LEAF_WIND_DRIFT_SCALE;
+            // Fold the downwind drift into the air-box wrap so leaves stay
+            // around the camera instead of travelling away with uptime.
+            position.x = camera_position.x
+                + wrap(
+                    local_x + air.x * time * LEAF_WIND_DRIFT_SCALE + LEAF_BOX_XZ * 0.5,
+                    LEAF_BOX_XZ,
+                )
+                - LEAF_BOX_XZ * 0.5;
+            position.z = camera_position.z
+                + wrap(
+                    local_z + air.z * time * LEAF_WIND_DRIFT_SCALE + LEAF_BOX_XZ * 0.5,
+                    LEAF_BOX_XZ,
+                )
+                - LEAF_BOX_XZ * 0.5;
             let ground = surface.height_at(Vec2::new(position.x, position.z)) + 0.04;
             let gust_threshold = leaf.phase / TAU * 0.75;
             let gust_alive = smoothstep(gust_threshold - 0.08, gust_threshold + 0.05, gust + 0.2);
@@ -306,7 +318,7 @@ fn wrap(value: f32, extent: f32) -> f32 {
 mod tests {
     use glam::Vec3;
 
-    use super::DynamicDabField;
+    use super::{DynamicDabField, LEAF_BOX_XZ, LEAF_BOX_Y};
     use crate::{
         engine::contracts::surface::SurfaceField,
         engine::paint::DabSunShadeProfile,
@@ -369,6 +381,38 @@ mod tests {
                 .iter()
                 .all(|dab| dab.dynamics.sun_shade_profile == DabSunShadeProfile::FallingLeaf)
         );
+    }
+
+    #[test]
+    fn falling_leaves_stay_in_the_camera_air_box_after_long_uptime() {
+        let definition = WorldDefinition::autumn_stage1();
+        let surface = SurfaceField::new().rasterize(33);
+        let mut effects = DynamicDabField::new(definition.generation());
+        let camera = Vec3::new(3.0, 5.0, -4.0);
+        let dabs = effects.update(1.0 / 60.0, 3_600.0, camera, player(false), &surface);
+        let leaves: Vec<_> = dabs
+            .iter()
+            .filter(|dab| dab.dynamics.sun_shade_profile == DabSunShadeProfile::FallingLeaf)
+            .collect();
+
+        assert!(!leaves.is_empty());
+        for dab in leaves {
+            assert!(
+                (dab.position.x - camera.x).abs() <= LEAF_BOX_XZ * 0.5,
+                "leaf escaped the air box in x: {}",
+                dab.position.x
+            );
+            assert!(
+                (dab.position.z - camera.z).abs() <= LEAF_BOX_XZ * 0.5,
+                "leaf escaped the air box in z: {}",
+                dab.position.z
+            );
+            assert!(
+                (0.6..=0.6 + LEAF_BOX_Y).contains(&dab.position.y),
+                "leaf escaped the air box in y: {}",
+                dab.position.y
+            );
+        }
     }
 
     #[test]
