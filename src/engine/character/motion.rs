@@ -200,6 +200,11 @@ pub struct LocomotionAnimator {
     mode: AnimationMode,
     one_shot: Option<OneShot>,
     phase: f32,
+    /// Accumulated animation time in seconds. Non-synced clips (idle) play
+    /// against this clock, never against fixed-step counts: the render dt and
+    /// the physics fixed-steps-per-second disagree whenever the frame rate
+    /// drops, which sped idle up several-fold on the slow target GPU.
+    sim_time: f32,
     idle_time: f32,
     moving_time: f32,
     sprint_time: f32,
@@ -220,6 +225,7 @@ impl LocomotionAnimator {
             mode: AnimationMode::Move,
             one_shot: None,
             phase: 0.0,
+            sim_time: 0.0,
             idle_time: 0.0,
             moving_time: 0.0,
             sprint_time: 0.0,
@@ -255,6 +261,7 @@ impl LocomotionAnimator {
     /// frame.  The method never changes a physics position.
     pub fn update(&mut self, input: AnimationInput) -> AnimationFrame {
         let dt = input.dt.clamp(0.0, 0.25);
+        self.sim_time += dt;
         if self.mode == AnimationMode::Move && input.speed < MOVING_EPSILON {
             self.idle_time += dt;
         } else {
@@ -642,7 +649,7 @@ impl LocomotionAnimator {
                 let normalized_time = if synced {
                     wrap(self.phase + metric.phase_offset)
                 } else {
-                    wrap(input.fixed_steps as f32 * input.dt / metric.duration)
+                    wrap(self.sim_time / metric.duration)
                 };
                 ClipSample {
                     clip: clip.to_owned(),
@@ -999,5 +1006,32 @@ mod tests {
         assert_eq!(animator.mode(), AnimationMode::Move);
         println!("M2 transitions: {:?}", animator.transition_log());
         println!("M2 scripted labels: {log:?}");
+    }
+    #[test]
+    fn idle_clip_advances_with_simulated_time_not_fixed_steps() {
+        // Render at 60 Hz while physics fixed-steps at 180 Hz (three per
+        // frame): the idle clip must still advance by the simulated dt sum,
+        // not by fixed_steps * dt, which ran idle several-fold too fast.
+        let mut animator = LocomotionAnimator::new_for_tests();
+        let dt = 1.0 / 60.0;
+        let mut frame = animator.last_frame().clone();
+        for index in 0..90u64 {
+            frame = animator.update(AnimationInput {
+                dt,
+                fixed_steps: index * 3,
+                ..AnimationInput::default()
+            });
+        }
+        let idle = frame
+            .samples
+            .iter()
+            .find(|sample| sample.clip == "Idle")
+            .expect("idle sample");
+        // 90 frames * 1/60 s = 1.5 s into the 4 s idle clip.
+        assert!(
+            (idle.normalized_time - 0.375).abs() < 0.02,
+            "idle time {}, expected about 0.375",
+            idle.normalized_time
+        );
     }
 }

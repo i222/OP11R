@@ -1,4 +1,7 @@
-use std::{f32::consts::TAU, path::Path};
+use std::{
+    f32::consts::{PI, TAU},
+    path::Path,
+};
 
 use glam::{Mat4, Vec2, Vec3};
 
@@ -38,6 +41,7 @@ pub struct CharacterAdapter {
     visual_root_offset: Vec3,
     visual_heading_offset: f32,
     previous_root_clip: Option<String>,
+    previous_heading_yaw: Option<f32>,
     previous_frame_label: String,
     blend_snapshot: Option<CharacterPose>,
     blend_elapsed: f32,
@@ -110,6 +114,7 @@ impl CharacterAdapter {
             visual_root_offset: Vec3::ZERO,
             visual_heading_offset: 0.0,
             previous_root_clip: None,
+            previous_heading_yaw: None,
             previous_frame_label: String::new(),
             blend_snapshot: None,
             blend_elapsed: 0.0,
@@ -146,14 +151,25 @@ impl CharacterAdapter {
         let previous_pose = self.pose.take();
         self.pose = self.skinned_mesh.as_ref().map(|skin| {
             let pose = skin.evaluate_pose(input, &self.frame, &mut self.foot_locks);
+            // Physics owns the world position and heading, so only the
+            // *residual* of clip root motion accumulates: the part of the
+            // clip travel the physics step did not already cover. Accumulating
+            // the full clip travel double-counted it and then slid the
+            // wanderer metres backwards as the offset decayed to zero.
+            let heading_delta = match self.previous_heading_yaw {
+                Some(previous) => (input.heading_yaw - previous + PI).rem_euclid(TAU) - PI,
+                None => 0.0,
+            };
+            self.previous_heading_yaw = Some(input.heading_yaw);
             if let Some(request) = &self.frame.root_motion {
                 if self.previous_root_clip.as_deref() != Some(request.clip.as_str()) {
                     self.visual_root_offset = Vec3::ZERO;
                 }
                 self.previous_root_clip = Some(request.clip.clone());
-                self.visual_root_offset += glam::Mat4::from_rotation_y(input.heading_yaw)
+                let clip_step = glam::Mat4::from_rotation_y(input.heading_yaw)
                     .transform_vector3(pose.root_motion);
-                self.visual_heading_offset += pose.root_yaw;
+                self.visual_root_offset += clip_step - input.velocity * input.dt;
+                self.visual_heading_offset += pose.root_yaw - heading_delta;
             } else {
                 self.previous_root_clip = None;
                 self.visual_root_offset = self
@@ -628,4 +644,60 @@ fn push_quad(
         GridVertex::new(c, color),
         GridVertex::new(d, color),
     ]);
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::vec3;
+
+    use super::CharacterAdapter;
+    use crate::engine::character::{asset_probe::AssetReport, motion::AnimationInput};
+
+    #[test]
+    fn root_motion_residual_does_not_slide_the_wanderer_backwards() {
+        let body = AssetReport::load_default(None);
+        let clips = AssetReport::load_clips(None);
+        let sun = vec3(-0.44, 0.5, -0.75).normalize();
+        let mut adapter = CharacterAdapter::from_asset_reports(&body, &clips, sun);
+        let dt = 1.0 / 60.0;
+        let mut ground_z = 0.0_f32;
+        let mut max_offset = 0.0_f32;
+        // Walk forward, release, stop, then stand: the visual root offset
+        // must stay a small residual, never the metres of clip travel that
+        // used to slide him backwards as it decayed to zero.
+        for frame in 0..360 {
+            let speed = if frame < 30 {
+                0.0
+            } else if frame < 120 {
+                1.45
+            } else if frame < 180 {
+                1.45 * (1.0 - (frame - 120) as f32 / 60.0)
+            } else {
+                0.0
+            };
+            let moving = speed > 0.0;
+            let input = AnimationInput {
+                dt,
+                speed,
+                velocity: vec3(0.0, 0.0, speed),
+                walking: moving,
+                intent_magnitude: if (30..120).contains(&frame) { 1.0 } else { 0.0 },
+                intent_yaw: (30..120).contains(&frame).then_some(0.0),
+                ground_point: vec3(0.0, 0.0, ground_z),
+                ..AnimationInput::default()
+            };
+            ground_z += speed * dt;
+            adapter.update(input);
+            max_offset = max_offset.max(adapter.visual_root_offset.length());
+        }
+        assert!(
+            max_offset < 0.75,
+            "visual root offset reached {max_offset:.3} m"
+        );
+        assert!(
+            adapter.visual_root_offset.length() < 0.05,
+            "visual root offset settled at {:.3} m",
+            adapter.visual_root_offset.length()
+        );
+    }
 }

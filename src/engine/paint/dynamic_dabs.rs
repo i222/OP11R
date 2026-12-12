@@ -148,15 +148,10 @@ impl DynamicDabField {
         let base_y = ground_y + 0.6;
         let wind = WorldWind::new(time);
         for leaf in &self.leaves {
-            let local_x = wrap(
-                leaf.offset.x + leaf.drift.x * time + (time * 0.71 + leaf.phase).sin() * 0.6,
-                LEAF_BOX_XZ,
-            ) - LEAF_BOX_XZ * 0.5;
-            let local_z = wrap(
-                leaf.offset.z + leaf.drift.y * time + (time * 0.83 + leaf.phase).cos() * 0.6,
-                LEAF_BOX_XZ,
-            ) - LEAF_BOX_XZ * 0.5;
-            let local_y = wrap(leaf.offset.y - leaf.speed * time, LEAF_BOX_Y);
+            let local = leaf_local_position(leaf, time);
+            let local_x = local.x;
+            let local_z = local.z;
+            let local_y = local.y;
             let mut position = Vec3::new(
                 camera_position.x + local_x,
                 base_y + local_y,
@@ -310,6 +305,39 @@ impl DynamicDabField {
     }
 }
 
+/// A leaf's position inside the camera air box (centred x/z, height above
+/// the box base), as a pure function of time. Leaves glide rather than rain:
+/// the sink rate oscillates between half and 1.5x its mean while the leaf
+/// surges sideways along its drift, and two incommensurate sway frequencies
+/// keep the path curved instead of a straight line down.
+fn leaf_local_position(leaf: &FallingLeaf, time: f32) -> Vec3 {
+    let glide_w = 1.7 + leaf.seed * 1.3;
+    let glide_phase = leaf.phase * 3.0;
+    let glide = glide_phase + time * glide_w;
+    // Warped fall time: d/dt is 1 - 0.5*cos(glide), so the sink eases off
+    // while the leaf surges, then settles again. Mean speed is unchanged.
+    let fall_time = time - (0.5 / glide_w) * glide.sin();
+    let surge = glide.sin();
+    let drift_len = leaf.drift.length().max(0.001);
+    let sway_phase = leaf.phase + time * (0.9 + leaf.seed * 0.7);
+    let local_x = wrap(
+        leaf.offset.x
+            + leaf.drift.x * time
+            + sway_phase.sin() * 1.15
+            + leaf.drift.x / drift_len * surge * 0.8,
+        LEAF_BOX_XZ,
+    ) - LEAF_BOX_XZ * 0.5;
+    let local_z = wrap(
+        leaf.offset.z
+            + leaf.drift.y * time
+            + (sway_phase * 1.31 + 1.7).cos() * 0.95
+            + leaf.drift.y / drift_len * surge * 0.8,
+        LEAF_BOX_XZ,
+    ) - LEAF_BOX_XZ * 0.5;
+    let local_y = wrap(leaf.offset.y - leaf.speed * fall_time, LEAF_BOX_Y);
+    Vec3::new(local_x, local_y, local_z)
+}
+
 fn wrap(value: f32, extent: f32) -> f32 {
     value.rem_euclid(extent)
 }
@@ -432,5 +460,64 @@ mod tests {
         assert!(effects.active_particle_count() > 0);
         assert!(dabs_len > effects.falling_leaf_count() / 2);
         assert!(has_kick_shading);
+    }
+    #[test]
+    fn falling_leaves_glide_with_varying_sink_and_curved_paths() {
+        use super::{FallingLeaf, LEAF_BOX_XZ, LEAF_BOX_Y, leaf_local_position};
+
+        let leaf = FallingLeaf {
+            offset: Vec3::new(32.0, 20.0, 32.0),
+            speed: 1.5,
+            drift: glam::Vec2::new(0.2, -0.1),
+            phase: 1.0,
+            seed: 0.4,
+            size: 1.0,
+            color: Vec3::ZERO,
+        };
+        let dt = 0.05;
+        let mut previous = leaf_local_position(&leaf, 0.0);
+        let mut unwrapped_y = previous.y;
+        let mut speeds: Vec<f32> = Vec::new();
+        let mut max_lateral_deviation = 0.0_f32;
+        for step in 1..=160 {
+            let time = step as f32 * dt;
+            let pos = leaf_local_position(&leaf, time);
+            let mut dy = pos.y - previous.y;
+            if dy > LEAF_BOX_Y * 0.5 {
+                dy -= LEAF_BOX_Y;
+            } else if dy < -LEAF_BOX_Y * 0.5 {
+                dy += LEAF_BOX_Y;
+            }
+            unwrapped_y += dy;
+            speeds.push(-dy / dt);
+            previous = pos;
+            // Straight-line reference path (drift only), same wrap, centred.
+            let straight_x = super::wrap(
+                leaf.offset.x + leaf.drift.x * time + LEAF_BOX_XZ * 0.5,
+                LEAF_BOX_XZ,
+            ) - LEAF_BOX_XZ * 0.5;
+            let straight_z = super::wrap(
+                leaf.offset.z + leaf.drift.y * time + LEAF_BOX_XZ * 0.5,
+                LEAF_BOX_XZ,
+            ) - LEAF_BOX_XZ * 0.5;
+            max_lateral_deviation =
+                max_lateral_deviation.max((pos.x - straight_x).hypot(pos.z - straight_z));
+        }
+        let fastest = speeds.iter().cloned().fold(f32::MIN, f32::max);
+        let slowest = speeds.iter().cloned().fold(f32::MAX, f32::min);
+        assert!(
+            fastest / slowest > 2.0,
+            "sink speed ratio {fastest:.2}/{slowest:.2} reads as straight rain"
+        );
+        assert!(
+            max_lateral_deviation > 0.8,
+            "leaf path stayed straight: max deviation {max_lateral_deviation:.2} m"
+        );
+        let total_time = 160.0 * dt;
+        let mean_speed = (20.0 - unwrapped_y) / total_time;
+        assert!(
+            (mean_speed - leaf.speed).abs() < leaf.speed * 0.15,
+            "mean sink {mean_speed:.2} m/s left the reference range"
+        );
     }
 }
